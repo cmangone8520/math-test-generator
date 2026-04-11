@@ -1,0 +1,56 @@
+import sqlite3
+import os
+from contextlib import contextmanager
+
+DB_PATH = os.environ.get("DATABASE_PATH", os.path.join(os.path.dirname(__file__), "..", "math_tests.db"))
+
+
+def get_connection() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+@contextmanager
+def get_db():
+    conn = get_connection()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db():
+    with get_db() as conn:
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS tests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_name TEXT NOT NULL,
+                age INTEGER NOT NULL,
+                grade_level INTEGER NOT NULL,
+                num_questions INTEGER NOT NULL,
+                score INTEGER DEFAULT 0,
+                total_questions INTEGER DEFAULT 0,
+                completed INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                completed_at TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS questions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                test_id INTEGER NOT NULL,
+                question_text TEXT NOT NULL,
+                correct_answer REAL NOT NULL,
+                student_answer REAL,
+                is_correct INTEGER,
+                operation TEXT NOT NULL,
+                difficulty TEXT NOT NULL,
+                FOREIGN KEY (test_id) REFERENCES tests(id) ON DELETE CASCADE
+            );
+        """)

@@ -1,0 +1,206 @@
+import { useState, useCallback } from "react";
+import CreateTest from "./components/CreateTest";
+import TakeTest from "./components/TakeTest";
+import TestResults from "./components/TestResults";
+import TestHistory from "./components/TestHistory";
+import { retakeTest, type Test } from "./api";
+import { Calculator, Plus, History } from "lucide-react";
+
+type View = "home" | "create" | "test" | "results" | "history";
+
+function App() {
+  const [view, setView] = useState<View>("home");
+  const [currentTest, setCurrentTest] = useState<Test | null>(null);
+  const [completedTest, setCompletedTest] = useState<Test | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
+
+  const handleTestCreated = (test: Test) => {
+    setCurrentTest(test);
+    setView("test");
+  };
+
+  const handleTestSubmitted = (result: Test) => {
+    setCompletedTest(result);
+    setHistoryRefresh((prev) => prev + 1);
+    setView("results");
+  };
+
+  const handleRetake = useCallback(async () => {
+    if (!completedTest) return;
+    try {
+      const newTest = await retakeTest(completedTest.id);
+      setCurrentTest(newTest);
+      setView("test");
+    } catch {
+      console.error("Failed to retake test");
+    }
+  }, [completedTest]);
+
+  const handleViewTestFromHistory = (test: Test) => {
+    setCompletedTest(test);
+    setView("results");
+  };
+
+  const handleRetakeFromHistory = (test: Test) => {
+    setCurrentTest(test);
+    setView("test");
+  };
+
+  const goHome = () => {
+    setView("home");
+    setCurrentTest(null);
+    setCompletedTest(null);
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50">
+      {/* Header */}
+      <header className="bg-white shadow-sm border-b border-gray-100">
+        <div className="max-w-4xl mx-auto px-6 py-4">
+          <div className="flex items-center justify-between">
+            <button
+              onClick={goHome}
+              className="flex items-center gap-3 hover:opacity-80 transition-opacity"
+            >
+              <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-2 rounded-xl">
+                <Calculator className="text-white" size={24} />
+              </div>
+              <div>
+                <h1 className="text-xl font-bold text-gray-800">
+                  Math Test Generator
+                </h1>
+                <p className="text-xs text-gray-500">
+                  Practice makes perfect
+                </p>
+              </div>
+            </button>
+            <nav className="flex gap-2">
+              <button
+                onClick={() => setView("create")}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+              >
+                <Plus size={16} />
+                New Test
+              </button>
+              <button
+                onClick={() => {
+                  setHistoryRefresh((prev) => prev + 1);
+                  setView("history");
+                }}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-violet-600 bg-violet-50 rounded-lg hover:bg-violet-100 transition-colors"
+              >
+                <History size={16} />
+                History
+              </button>
+            </nav>
+          </div>
+        </div>
+      </header>
+
+      {/* Main content */}
+      <main className="max-w-4xl mx-auto px-6 py-8">
+        {view === "home" && (
+          <div className="text-center py-16">
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-600 w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-6">
+              <Calculator className="text-white" size={40} />
+            </div>
+            <h2 className="text-3xl font-bold text-gray-800 mb-3">
+              Welcome to Math Test Generator
+            </h2>
+            <p className="text-gray-500 text-lg mb-8 max-w-md mx-auto">
+              Generate age-appropriate math tests, track progress, and improve
+              skills over time.
+            </p>
+            <div className="flex gap-4 justify-center">
+              <button
+                onClick={() => setView("create")}
+                className="flex items-center gap-2 px-8 py-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl font-semibold hover:from-blue-700 hover:to-indigo-700 transition-all shadow-lg hover:shadow-xl text-lg"
+              >
+                <Plus size={22} />
+                Start a New Test
+              </button>
+              <button
+                onClick={() => {
+                  setHistoryRefresh((prev) => prev + 1);
+                  setView("history");
+                }}
+                className="flex items-center gap-2 px-8 py-4 bg-white text-violet-600 border-2 border-violet-200 rounded-xl font-semibold hover:bg-violet-50 transition-colors text-lg"
+              >
+                <History size={22} />
+                View History
+              </button>
+            </div>
+
+            {/* Feature cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-16 text-left">
+              <div className="bg-white p-6 rounded-xl shadow-md border border-gray-100">
+                <div className="bg-green-100 w-12 h-12 rounded-xl flex items-center justify-center mb-4">
+                  <span className="text-2xl">🎯</span>
+                </div>
+                <h3 className="font-semibold text-gray-800 mb-2">
+                  Age-Appropriate
+                </h3>
+                <p className="text-gray-500 text-sm">
+                  Problems are generated based on grade level with appropriate
+                  difficulty and operations.
+                </p>
+              </div>
+              <div className="bg-white p-6 rounded-xl shadow-md border border-gray-100">
+                <div className="bg-blue-100 w-12 h-12 rounded-xl flex items-center justify-center mb-4">
+                  <span className="text-2xl">📊</span>
+                </div>
+                <h3 className="font-semibold text-gray-800 mb-2">
+                  Track Progress
+                </h3>
+                <p className="text-gray-500 text-sm">
+                  Review past tests with detailed results showing correct and
+                  incorrect answers.
+                </p>
+              </div>
+              <div className="bg-white p-6 rounded-xl shadow-md border border-gray-100">
+                <div className="bg-purple-100 w-12 h-12 rounded-xl flex items-center justify-center mb-4">
+                  <span className="text-2xl">🔄</span>
+                </div>
+                <h3 className="font-semibold text-gray-800 mb-2">
+                  Retake Tests
+                </h3>
+                <p className="text-gray-500 text-sm">
+                  Retake any previous test with new problems at the same
+                  difficulty level.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {view === "create" && <CreateTest onTestCreated={handleTestCreated} />}
+
+        {view === "test" && currentTest && (
+          <TakeTest
+            test={currentTest}
+            onTestSubmitted={handleTestSubmitted}
+            onCancel={goHome}
+          />
+        )}
+
+        {view === "results" && completedTest && (
+          <TestResults
+            test={completedTest}
+            onRetake={handleRetake}
+            onHome={goHome}
+          />
+        )}
+
+        {view === "history" && (
+          <TestHistory
+            onViewTest={handleViewTestFromHistory}
+            onRetakeTest={handleRetakeFromHistory}
+            refreshKey={historyRefresh}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default App;
