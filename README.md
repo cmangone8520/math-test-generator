@@ -67,13 +67,13 @@ cd frontend
 # Install Node.js dependencies
 npm install
 
-# Start the development server (runs on http://localhost:5173)
+# Start the development server (runs on http://localhost:3004)
 npm run dev
 ```
 
 ### 4. Open the App
 
-Navigate to **http://localhost:5173** in your browser. You're ready to go!
+Navigate to **http://localhost:3004** in your browser. You're ready to go!
 
 ## Usage
 
