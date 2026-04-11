@@ -4,7 +4,8 @@ A full-stack application that generates age and grade-appropriate math problems.
 
 ## Features
 
-- **Age & Grade-Based Problems** — Generates math problems (addition, subtraction, multiplication, division) appropriate for grades 1–12
+- **Age & Grade-Based Problems** — Generates math problems (addition, subtraction, multiplication, division, algebra) appropriate for grades 1–12
+- **Algebra Support** — Solve-for-x problems that scale by grade: one-step equations for grades 5–6, two-step equations for grades 7–8, and multi-step/distributive equations for grades 9–12
 - **Take Tests** — Interactive test-taking UI with question navigation and progress tracking
 - **Submit & Score** — Submit answers and instantly see results with correct/incorrect feedback
 - **Test History** — Browse all past tests with scores, dates, and detailed answer review
@@ -167,10 +168,10 @@ DATABASE_PATH=/path/to/your/database.db poetry run fastapi dev app/main.py
 
 ## Grade Level Guide
 
-| Grade | Operations                              | Difficulty |
-| ----- | --------------------------------------- | ---------- |
-| 1–2   | Addition, Subtraction                   | Easy       |
-| 3–4   | Addition, Subtraction, Multiplication   | Easy–Medium |
-| 5–6   | All four operations                     | Medium     |
-| 7–8   | All four operations                     | Medium–Hard |
-| 9–12  | All four operations                     | Hard       |
+| Grade | Operations                              | Algebra Types                        | Difficulty |
+| ----- | --------------------------------------- | ------------------------------------ | ---------- |
+| 1–2   | Addition, Subtraction                   | —                                    | Easy       |
+| 3–4   | Addition, Subtraction, Multiplication   | —                                    | Easy–Medium |
+| 5–6   | All four operations + Algebra           | x + a = b, ax = b                    | Medium     |
+| 7–8   | All four operations + Algebra           | One-step + two-step (ax + b = c)     | Medium–Hard |
+| 9–12  | All four operations + Algebra           | Two-step, variables both sides, distributive | Hard       |

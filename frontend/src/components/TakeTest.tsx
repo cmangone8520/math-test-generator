@@ -48,6 +48,7 @@ export default function TakeTest({ test, onTestSubmitted, onCancel }: TakeTestPr
       case "subtraction": return "bg-orange-100 text-orange-700";
       case "multiplication": return "bg-purple-100 text-purple-700";
       case "division": return "bg-blue-100 text-blue-700";
+      case "algebra": return "bg-pink-100 text-pink-700";
       default: return "bg-gray-100 text-gray-700";
     }
   };
@@ -120,11 +121,19 @@ export default function TakeTest({ test, onTestSubmitted, onCancel }: TakeTestPr
               </span>
             </div>
 
+            {question.operation === "algebra" && (
+              <div className="text-sm font-medium text-pink-600 text-center mb-2">
+                Solve for x:
+              </div>
+            )}
             <div className="text-4xl font-bold text-gray-800 text-center mb-8 py-4">
               {question.question_text}
             </div>
 
             <div className="flex justify-center">
+              {question.operation === "algebra" && (
+                <span className="text-2xl font-bold text-gray-500 mr-2 self-center">x =</span>
+              )}
               <input
                 type="number"
                 step="any"
