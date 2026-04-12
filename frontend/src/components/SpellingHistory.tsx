@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
-import { getSpellingTests, getSpellingTest, retakeSpellingTest, type SpellingTestSummary, type SpellingTest } from "../api";
-import { History, RotateCcw, Eye, Search, ChevronDown, ChevronUp } from "lucide-react";
+import { getSpellingTests, getSpellingTest, retakeSpellingTest, deleteSpellingTest, type SpellingTestSummary, type SpellingTest } from "../api";
+import { History, RotateCcw, Eye, Trash2, Search, ChevronDown, ChevronUp } from "lucide-react";
 
 interface SpellingHistoryProps {
   onViewTest: (test: SpellingTest) => void;
@@ -57,6 +57,16 @@ export default function SpellingHistory({ onViewTest, onRetakeTest, refreshKey }
       onRetakeTest(newTest);
     } catch {
       console.error("Failed to retake spelling test");
+    }
+  };
+
+  const handleDelete = async (testId: number) => {
+    if (!confirm("Are you sure you want to delete this spelling test?")) return;
+    try {
+      await deleteSpellingTest(testId);
+      setTests(tests.filter((t) => t.id !== testId));
+    } catch {
+      console.error("Failed to delete spelling test");
     }
   };
 
@@ -233,6 +243,16 @@ export default function SpellingHistory({ onViewTest, onRetakeTest, refreshKey }
                         >
                           <RotateCcw size={14} />
                           Retake
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDelete(test.id);
+                          }}
+                          className="flex items-center gap-1.5 px-4 py-2 text-sm bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition-colors ml-auto"
+                        >
+                          <Trash2 size={14} />
+                          Delete
                         </button>
                       </div>
                     </div>
