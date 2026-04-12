@@ -409,3 +409,59 @@ async def get_allowance(
         total_tests=grand_total_tests,
         students=students,
     )
+
+
+# ---------------------------------------------------------------------------
+# Student-facing allowance endpoint (public, no auth required)
+# ---------------------------------------------------------------------------
+
+@app.get("/api/student/allowance/{student_name}", response_model=StudentAllowance)
+async def get_student_allowance(student_name: str):
+    """Get allowance summary for a specific student. Public endpoint."""
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT * FROM tests
+               WHERE completed = 1 AND student_name = ?
+               ORDER BY created_at DESC""",
+            (student_name,),
+        ).fetchall()
+
+    if not rows:
+        return StudentAllowance(
+            student_name=student_name,
+            total_tests=0,
+            total_allowance=0.0,
+            average_percentage=0.0,
+            tests=[],
+        )
+
+    test_details: list[AllowanceTestDetail] = []
+    student_total = 0.0
+    total_pct = 0.0
+
+    for t in rows:
+        pct = round(t["score"] / t["total_questions"] * 100, 1) if t["total_questions"] > 0 else 0.0
+        allowance = _calculate_allowance(t["score"], t["total_questions"])
+        student_total += allowance
+        total_pct += pct
+        test_details.append(
+            AllowanceTestDetail(
+                test_id=t["id"],
+                score=t["score"],
+                total_questions=t["total_questions"],
+                percentage=pct,
+                allowance=allowance,
+                grade_level=t["grade_level"],
+                created_at=t["created_at"],
+                completed_at=t["completed_at"],
+            )
+        )
+
+    avg_pct = round(total_pct / len(rows), 1) if rows else 0.0
+    return StudentAllowance(
+        student_name=student_name,
+        total_tests=len(rows),
+        total_allowance=round(student_total, 2),
+        average_percentage=avg_pct,
+        tests=test_details,
+    )

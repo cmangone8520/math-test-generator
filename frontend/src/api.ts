@@ -185,3 +185,9 @@ export async function getAllowance(token: string, studentName?: string): Promise
   if (!res.ok) throw new Error("Failed to fetch allowance data");
   return res.json();
 }
+
+export async function getStudentAllowance(studentName: string): Promise<StudentAllowance> {
+  const res = await fetch(`${API_URL}/api/student/allowance/${encodeURIComponent(studentName)}`);
+  if (!res.ok) throw new Error("Failed to fetch student allowance");
+  return res.json();
+}

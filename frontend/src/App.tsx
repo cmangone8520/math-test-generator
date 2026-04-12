@@ -5,8 +5,9 @@ import TestResults from "./components/TestResults";
 import TestHistory from "./components/TestHistory";
 import AdminLogin from "./components/AdminLogin";
 import AllowanceDashboard from "./components/AllowanceDashboard";
+import AllowanceWidget from "./components/AllowanceWidget";
 import { retakeTest, adminVerify, type Test } from "./api";
-import { Calculator, Plus, History, Shield } from "lucide-react";
+import { Calculator, Plus, History, Shield, DollarSign } from "lucide-react";
 
 type View = "home" | "create" | "test" | "results" | "history" | "admin-login" | "allowance";
 
@@ -17,6 +18,8 @@ function App() {
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminUsername, setAdminUsername] = useState<string | null>(null);
+  const [allowanceName, setAllowanceName] = useState("");
+  const [allowanceLookup, setAllowanceLookup] = useState<string | null>(null);
 
   // Restore admin session from localStorage on mount
   useEffect(() => {
@@ -179,6 +182,48 @@ function App() {
                 <History size={22} />
                 View History
               </button>
+            </div>
+
+            {/* My Allowance lookup */}
+            <div className="mt-12 max-w-md mx-auto">
+              <div className="bg-white rounded-xl shadow-md border border-gray-100 p-6">
+                <div className="flex items-center gap-2 mb-3">
+                  <DollarSign size={20} className="text-emerald-600" />
+                  <h3 className="font-semibold text-gray-800">My Allowance</h3>
+                </div>
+                <p className="text-gray-500 text-sm mb-4">
+                  Enter your name to see your allowance earned from tests.
+                </p>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (allowanceName.trim()) {
+                      setAllowanceLookup(allowanceName.trim());
+                    }
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    type="text"
+                    value={allowanceName}
+                    onChange={(e) => setAllowanceName(e.target.value)}
+                    placeholder="Your name"
+                    className="flex-1 px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!allowanceName.trim()}
+                    className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-medium text-sm hover:bg-emerald-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Check
+                  </button>
+                </form>
+                {allowanceLookup && (
+                  <div className="mt-4">
+                    <AllowanceWidget studentName={allowanceLookup} />
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Feature cards */}
