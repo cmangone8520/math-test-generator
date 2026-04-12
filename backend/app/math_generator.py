@@ -22,6 +22,7 @@ class MathProblem:
     correct_answer: float
     operation: str
     difficulty: str
+    correct_equation: str | None = None
 
 
 def generate_problems(age: int, grade_level: int, num_questions: int) -> list[MathProblem]:
@@ -259,6 +260,7 @@ def _create_word_problem(grade_level: int, difficulty: str) -> MathProblem:
             correct_answer=float(ai_result["answer"]),
             operation="word_problem",
             difficulty=difficulty,
+            correct_equation=ai_result.get("equation"),
         )
 
     # --- Fallback: template-based generation ---
@@ -296,6 +298,16 @@ def _create_word_problem(grade_level: int, difficulty: str) -> MathProblem:
             answer = random.randint(2, 20)
         a = b * answer
 
+    # Build the equation string from the underlying operation
+    op_symbols = {
+        "addition": "+",
+        "subtraction": "-",
+        "multiplication": "×",
+        "division": "÷",
+    }
+    op_symbol = op_symbols.get(underlying_op, "+")
+    correct_equation = f"{a} {op_symbol} {b}"
+
     # Pick a template and fill it in
     templates = _WORD_PROBLEM_TEMPLATES[underlying_op]
     template_info = random.choice(templates)
@@ -320,6 +332,7 @@ def _create_word_problem(grade_level: int, difficulty: str) -> MathProblem:
         correct_answer=float(answer),
         operation="word_problem",
         difficulty=difficulty,
+        correct_equation=correct_equation,
     )
 
 
