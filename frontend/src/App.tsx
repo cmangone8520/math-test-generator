@@ -1,18 +1,55 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import CreateTest from "./components/CreateTest";
 import TakeTest from "./components/TakeTest";
 import TestResults from "./components/TestResults";
 import TestHistory from "./components/TestHistory";
-import { retakeTest, type Test } from "./api";
-import { Calculator, Plus, History } from "lucide-react";
+import AdminLogin from "./components/AdminLogin";
+import AllowanceDashboard from "./components/AllowanceDashboard";
+import { retakeTest, adminVerify, type Test } from "./api";
+import { Calculator, Plus, History, Shield } from "lucide-react";
 
-type View = "home" | "create" | "test" | "results" | "history";
+type View = "home" | "create" | "test" | "results" | "history" | "admin-login" | "allowance";
 
 function App() {
   const [view, setView] = useState<View>("home");
   const [currentTest, setCurrentTest] = useState<Test | null>(null);
   const [completedTest, setCompletedTest] = useState<Test | null>(null);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminUsername, setAdminUsername] = useState<string | null>(null);
+
+  // Restore admin session from localStorage on mount
+  useEffect(() => {
+    const savedToken = localStorage.getItem("admin_token");
+    const savedUsername = localStorage.getItem("admin_username");
+    if (savedToken && savedUsername) {
+      adminVerify(savedToken)
+        .then(() => {
+          setAdminToken(savedToken);
+          setAdminUsername(savedUsername);
+        })
+        .catch(() => {
+          localStorage.removeItem("admin_token");
+          localStorage.removeItem("admin_username");
+        });
+    }
+  }, []);
+
+  const handleAdminAuthenticated = (token: string, username: string) => {
+    setAdminToken(token);
+    setAdminUsername(username);
+    localStorage.setItem("admin_token", token);
+    localStorage.setItem("admin_username", username);
+    setView("allowance");
+  };
+
+  const handleAdminLogout = () => {
+    setAdminToken(null);
+    setAdminUsername(null);
+    localStorage.removeItem("admin_token");
+    localStorage.removeItem("admin_username");
+    setView("home");
+  };
 
   const handleTestCreated = (test: Test) => {
     setCurrentTest(test);
@@ -91,6 +128,19 @@ function App() {
               >
                 <History size={16} />
                 History
+              </button>
+              <button
+                onClick={() => {
+                  if (adminToken) {
+                    setView("allowance");
+                  } else {
+                    setView("admin-login");
+                  }
+                }}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-amber-600 bg-amber-50 rounded-lg hover:bg-amber-100 transition-colors"
+              >
+                <Shield size={16} />
+                Admin
               </button>
             </nav>
           </div>
@@ -196,6 +246,21 @@ function App() {
             onViewTest={handleViewTestFromHistory}
             onRetakeTest={handleRetakeFromHistory}
             refreshKey={historyRefresh}
+          />
+        )}
+
+        {view === "admin-login" && (
+          <AdminLogin
+            onAuthenticated={handleAdminAuthenticated}
+            onCancel={goHome}
+          />
+        )}
+
+        {view === "allowance" && adminToken && adminUsername && (
+          <AllowanceDashboard
+            token={adminToken}
+            username={adminUsername}
+            onLogout={handleAdminLogout}
           />
         )}
       </main>

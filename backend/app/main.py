@@ -1,12 +1,30 @@
 import asyncio
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 
 from app.database import get_db, init_db
-from app.models import TestCreate, TestSubmit, TestResponse, TestSummary, QuestionResponse
+from app.models import (
+    AdminLogin,
+    AdminSetup,
+    AllowanceSummary,
+    AllowanceTestDetail,
+    QuestionResponse,
+    StudentAllowance,
+    TestCreate,
+    TestResponse,
+    TestSubmit,
+    TestSummary,
+    TokenResponse,
+)
 from app.math_generator import generate_problems
+from app.auth import (
+    create_access_token,
+    hash_password,
+    require_admin,
+    verify_password,
+)
 
 app = FastAPI(title="Math Test Generator API")
 
@@ -249,3 +267,145 @@ async def delete_test(test_id: int):
         conn.execute("DELETE FROM tests WHERE id = ?", (test_id,))
 
         return {"message": "Test deleted successfully"}
+
+
+# ---------------------------------------------------------------------------
+# Admin auth endpoints
+# ---------------------------------------------------------------------------
+
+@app.get("/api/admin/status")
+async def admin_status():
+    """Check whether an admin account has been set up."""
+    with get_db() as conn:
+        row = conn.execute("SELECT COUNT(*) as cnt FROM admins").fetchone()
+        return {"admin_exists": row["cnt"] > 0}
+
+
+@app.post("/api/admin/setup", response_model=TokenResponse)
+async def admin_setup(data: AdminSetup):
+    """Create the first admin account. Fails if one already exists."""
+    with get_db() as conn:
+        row = conn.execute("SELECT COUNT(*) as cnt FROM admins").fetchone()
+        if row["cnt"] > 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Admin account already exists. Use login instead.",
+            )
+        pw_hash = hash_password(data.password)
+        conn.execute(
+            "INSERT INTO admins (username, password_hash) VALUES (?, ?)",
+            (data.username, pw_hash),
+        )
+    token = create_access_token(data.username)
+    return TokenResponse(access_token=token, username=data.username)
+
+
+@app.post("/api/admin/login", response_model=TokenResponse)
+async def admin_login(data: AdminLogin):
+    """Authenticate an admin and return a JWT."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM admins WHERE username = ?", (data.username,)
+        ).fetchone()
+    if row is None or not verify_password(data.password, row["password_hash"]):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid username or password",
+        )
+    token = create_access_token(data.username)
+    return TokenResponse(access_token=token, username=data.username)
+
+
+@app.get("/api/admin/verify")
+async def admin_verify(username: str = Depends(require_admin)):
+    """Verify the current JWT is still valid. Protected endpoint."""
+    return {"authenticated": True, "username": username}
+
+
+# ---------------------------------------------------------------------------
+# Allowance endpoints (admin-only)
+# ---------------------------------------------------------------------------
+
+def _calculate_allowance(score: int, total_questions: int) -> float:
+    """Calculate allowance: percentage / 100 = dollar amount.
+
+    100% -> $1.00, 90% -> $0.90, etc.
+    """
+    if total_questions == 0:
+        return 0.0
+    percentage = score / total_questions * 100
+    return round(percentage / 100, 2)
+
+
+@app.get("/api/admin/allowance", response_model=AllowanceSummary)
+async def get_allowance(
+    student_name: str | None = None,
+    _admin: str = Depends(require_admin),
+):
+    """Get allowance summary for all students (or a specific student)."""
+    with get_db() as conn:
+        if student_name:
+            rows = conn.execute(
+                """SELECT * FROM tests
+                   WHERE completed = 1 AND student_name LIKE ?
+                   ORDER BY student_name, created_at DESC""",
+                (f"%{student_name}%",),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT * FROM tests
+                   WHERE completed = 1
+                   ORDER BY student_name, created_at DESC"""
+            ).fetchall()
+
+    # Group by student
+    students_map: dict[str, list] = {}
+    for row in rows:
+        name = row["student_name"]
+        students_map.setdefault(name, []).append(row)
+
+    students: list[StudentAllowance] = []
+    grand_total_allowance = 0.0
+    grand_total_tests = 0
+
+    for name, test_rows in sorted(students_map.items()):
+        test_details: list[AllowanceTestDetail] = []
+        student_total = 0.0
+        total_pct = 0.0
+
+        for t in test_rows:
+            pct = round(t["score"] / t["total_questions"] * 100, 1) if t["total_questions"] > 0 else 0.0
+            allowance = _calculate_allowance(t["score"], t["total_questions"])
+            student_total += allowance
+            total_pct += pct
+            test_details.append(
+                AllowanceTestDetail(
+                    test_id=t["id"],
+                    score=t["score"],
+                    total_questions=t["total_questions"],
+                    percentage=pct,
+                    allowance=allowance,
+                    grade_level=t["grade_level"],
+                    created_at=t["created_at"],
+                    completed_at=t["completed_at"],
+                )
+            )
+
+        avg_pct = round(total_pct / len(test_rows), 1) if test_rows else 0.0
+        students.append(
+            StudentAllowance(
+                student_name=name,
+                total_tests=len(test_rows),
+                total_allowance=round(student_total, 2),
+                average_percentage=avg_pct,
+                tests=test_details,
+            )
+        )
+        grand_total_allowance += student_total
+        grand_total_tests += len(test_rows)
+
+    return AllowanceSummary(
+        total_allowance=round(grand_total_allowance, 2),
+        total_tests=grand_total_tests,
+        students=students,
+    )
