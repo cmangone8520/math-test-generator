@@ -1,6 +1,5 @@
 from pydantic import BaseModel, Field
 from typing import Optional
-from datetime import datetime
 
 
 class TestCreate(BaseModel):
@@ -55,3 +54,52 @@ class TestSummary(BaseModel):
     created_at: str
     completed_at: Optional[str] = None
     percentage: float = 0.0
+
+
+# ---------------------------------------------------------------------------
+# Admin / Auth models
+# ---------------------------------------------------------------------------
+
+class AdminSetup(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class AdminLogin(BaseModel):
+    username: str
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    username: str
+
+
+# ---------------------------------------------------------------------------
+# Allowance models
+# ---------------------------------------------------------------------------
+
+class AllowanceTestDetail(BaseModel):
+    test_id: int
+    score: int
+    total_questions: int
+    percentage: float
+    allowance: float
+    grade_level: int
+    created_at: str
+    completed_at: Optional[str] = None
+
+
+class StudentAllowance(BaseModel):
+    student_name: str
+    total_tests: int
+    total_allowance: float
+    average_percentage: float
+    tests: list[AllowanceTestDetail] = []
+
+
+class AllowanceSummary(BaseModel):
+    total_allowance: float
+    total_tests: int
+    students: list[StudentAllowance] = []
