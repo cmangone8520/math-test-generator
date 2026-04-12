@@ -9,6 +9,8 @@ readme = "README.md"
 python = "^3.12"
 fastapi = {extras = ["standard"], version = "^0.135.3"}
 pydantic = "^2.12.5"
+openai = "^2.31.0"
+python-dotenv = "^1.2.2"
 
 
 [build-system]
