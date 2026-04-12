@@ -3,15 +3,26 @@ import re as _re
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from datetime import datetime
+from fastapi.responses import Response
+from datetime import datetime, timedelta
 
 from app.database import get_db, init_db
 from app.models import (
     AdminLogin,
     AdminSetup,
+    AllowanceAdjustRequest,
+    AllowanceBill,
+    AllowanceBillSummary,
     AllowanceSummary,
     AllowanceTestDetail,
+    AllowanceTransaction,
     QuestionResponse,
+    SpellingAnswerSubmit,
+    SpellingTestCreate,
+    SpellingTestResponse,
+    SpellingTestSubmit,
+    SpellingTestSummary,
+    SpellingWordResponse,
     StudentAllowance,
     TestCreate,
     TestResponse,
@@ -20,6 +31,8 @@ from app.models import (
     TokenResponse,
 )
 from app.math_generator import generate_problems
+from app.spelling_generator import generate_spelling_list
+from app.openai_client import generate_tts_audio
 from app.auth import (
     create_access_token,
     hash_password,
@@ -420,45 +433,66 @@ async def get_allowance(
 ):
     """Get allowance summary for all students (or a specific student)."""
     with get_db() as conn:
+        # Fetch math tests
         if student_name:
-            rows = conn.execute(
+            math_rows = conn.execute(
                 """SELECT * FROM tests
                    WHERE completed = 1 AND student_name LIKE ?
                    ORDER BY student_name, created_at DESC""",
                 (f"%{student_name}%",),
             ).fetchall()
+            spelling_rows = conn.execute(
+                """SELECT * FROM spelling_tests
+                   WHERE completed = 1 AND student_name LIKE ?
+                   ORDER BY student_name, created_at DESC""",
+                (f"%{student_name}%",),
+            ).fetchall()
         else:
-            rows = conn.execute(
+            math_rows = conn.execute(
                 """SELECT * FROM tests
                    WHERE completed = 1
                    ORDER BY student_name, created_at DESC"""
             ).fetchall()
+            spelling_rows = conn.execute(
+                """SELECT * FROM spelling_tests
+                   WHERE completed = 1
+                   ORDER BY student_name, created_at DESC"""
+            ).fetchall()
+
+    # Build unified list of (row, test_type, total_field)
+    all_tests: list[tuple] = []
+    for row in math_rows:
+        all_tests.append((row, "math", "total_questions"))
+    for row in spelling_rows:
+        all_tests.append((row, "spelling", "total_words"))
 
     # Group by student
-    students_map: dict[str, list] = {}
-    for row in rows:
-        name = row["student_name"]
-        students_map.setdefault(name, []).append(row)
+    students_map: dict[str, list[tuple]] = {}
+    for item in all_tests:
+        name = item[0]["student_name"]
+        students_map.setdefault(name, []).append(item)
 
     students: list[StudentAllowance] = []
     grand_total_allowance = 0.0
     grand_total_tests = 0
 
-    for name, test_rows in sorted(students_map.items()):
+    for name, test_items in sorted(students_map.items()):
         test_details: list[AllowanceTestDetail] = []
         student_total = 0.0
         total_pct = 0.0
 
-        for t in test_rows:
-            pct = round(t["score"] / t["total_questions"] * 100, 1) if t["total_questions"] > 0 else 0.0
-            allowance = _calculate_allowance(t["score"], t["total_questions"])
+        for t, test_type, total_field in test_items:
+            total_q = t[total_field]
+            pct = round(t["score"] / total_q * 100, 1) if total_q > 0 else 0.0
+            allowance = _calculate_allowance(t["score"], total_q)
             student_total += allowance
             total_pct += pct
             test_details.append(
                 AllowanceTestDetail(
                     test_id=t["id"],
+                    test_type=test_type,
                     score=t["score"],
-                    total_questions=t["total_questions"],
+                    total_questions=total_q,
                     percentage=pct,
                     allowance=allowance,
                     grade_level=t["grade_level"],
@@ -467,18 +501,21 @@ async def get_allowance(
                 )
             )
 
-        avg_pct = round(total_pct / len(test_rows), 1) if test_rows else 0.0
+        # Sort test details by created_at descending
+        test_details.sort(key=lambda d: d.created_at, reverse=True)
+
+        avg_pct = round(total_pct / len(test_items), 1) if test_items else 0.0
         students.append(
             StudentAllowance(
                 student_name=name,
-                total_tests=len(test_rows),
+                total_tests=len(test_items),
                 total_allowance=round(student_total, 2),
                 average_percentage=avg_pct,
                 tests=test_details,
             )
         )
         grand_total_allowance += student_total
-        grand_total_tests += len(test_rows)
+        grand_total_tests += len(test_items)
 
     return AllowanceSummary(
         total_allowance=round(grand_total_allowance, 2),
@@ -495,14 +532,27 @@ async def get_allowance(
 async def get_student_allowance(student_name: str):
     """Get allowance summary for a specific student. Public endpoint."""
     with get_db() as conn:
-        rows = conn.execute(
+        math_rows = conn.execute(
             """SELECT * FROM tests
                WHERE completed = 1 AND student_name = ?
                ORDER BY created_at DESC""",
             (student_name,),
         ).fetchall()
+        spelling_rows = conn.execute(
+            """SELECT * FROM spelling_tests
+               WHERE completed = 1 AND student_name = ?
+               ORDER BY created_at DESC""",
+            (student_name,),
+        ).fetchall()
 
-    if not rows:
+    # Build unified list
+    all_tests: list[tuple] = []
+    for row in math_rows:
+        all_tests.append((row, "math", "total_questions"))
+    for row in spelling_rows:
+        all_tests.append((row, "spelling", "total_words"))
+
+    if not all_tests:
         return StudentAllowance(
             student_name=student_name,
             total_tests=0,
@@ -515,16 +565,18 @@ async def get_student_allowance(student_name: str):
     student_total = 0.0
     total_pct = 0.0
 
-    for t in rows:
-        pct = round(t["score"] / t["total_questions"] * 100, 1) if t["total_questions"] > 0 else 0.0
-        allowance = _calculate_allowance(t["score"], t["total_questions"])
+    for t, test_type, total_field in all_tests:
+        total_q = t[total_field]
+        pct = round(t["score"] / total_q * 100, 1) if total_q > 0 else 0.0
+        allowance = _calculate_allowance(t["score"], total_q)
         student_total += allowance
         total_pct += pct
         test_details.append(
             AllowanceTestDetail(
                 test_id=t["id"],
+                test_type=test_type,
                 score=t["score"],
-                total_questions=t["total_questions"],
+                total_questions=total_q,
                 percentage=pct,
                 allowance=allowance,
                 grade_level=t["grade_level"],
@@ -533,11 +585,665 @@ async def get_student_allowance(student_name: str):
             )
         )
 
-    avg_pct = round(total_pct / len(rows), 1) if rows else 0.0
+    # Sort by created_at descending
+    test_details.sort(key=lambda d: d.created_at, reverse=True)
+
+    avg_pct = round(total_pct / len(all_tests), 1) if all_tests else 0.0
     return StudentAllowance(
         student_name=student_name,
-        total_tests=len(rows),
+        total_tests=len(all_tests),
         total_allowance=round(student_total, 2),
         average_percentage=avg_pct,
         tests=test_details,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Allowance billing endpoints (admin-only)
+# ---------------------------------------------------------------------------
+
+def _get_current_bill_period() -> tuple[str, str]:
+    """Get the current 7-day billing period (Monday to Sunday)."""
+    today = datetime.now().date()
+    # Find the most recent Monday (start of the week)
+    start = today - timedelta(days=today.weekday())
+    end = start + timedelta(days=6)
+    return start.isoformat(), end.isoformat()
+
+
+def _generate_bills_for_period(
+    conn, period_start: str, period_end: str
+) -> list[AllowanceBill]:
+    """Generate or fetch bills for a given 7-day period.
+
+    Calculates earned amounts from completed tests within the period and
+    creates bill records if they don't already exist.
+    """
+    # Find all completed math tests in this period
+    math_rows = conn.execute(
+        """SELECT student_name, score, total_questions FROM tests
+           WHERE completed = 1
+             AND date(completed_at) >= date(?)
+             AND date(completed_at) <= date(?)""",
+        (period_start, period_end),
+    ).fetchall()
+
+    # Find all completed spelling tests in this period
+    spelling_rows = conn.execute(
+        """SELECT student_name, score, total_words FROM spelling_tests
+           WHERE completed = 1
+             AND date(completed_at) >= date(?)
+             AND date(completed_at) <= date(?)""",
+        (period_start, period_end),
+    ).fetchall()
+
+    # Calculate earned per student
+    earned_map: dict[str, float] = {}
+    for row in math_rows:
+        name = row["student_name"]
+        earned_map[name] = earned_map.get(name, 0.0) + _calculate_allowance(
+            row["score"], row["total_questions"]
+        )
+    for row in spelling_rows:
+        name = row["student_name"]
+        earned_map[name] = earned_map.get(name, 0.0) + _calculate_allowance(
+            row["score"], row["total_words"]
+        )
+
+    bills: list[AllowanceBill] = []
+    for student_name, earned in sorted(earned_map.items()):
+        # Check if bill already exists for this student + period
+        existing = conn.execute(
+            """SELECT * FROM allowance_bills
+               WHERE student_name = ? AND period_start = ? AND period_end = ?""",
+            (student_name, period_start, period_end),
+        ).fetchone()
+
+        if existing:
+            bill_id = existing["id"]
+            # Update earned amount in case new tests were completed
+            total_due = round(earned + existing["adjustment"], 2)
+            conn.execute(
+                """UPDATE allowance_bills
+                   SET earned_amount = ?, total_due = ?
+                   WHERE id = ?""",
+                (round(earned, 2), total_due, bill_id),
+            )
+            paid = bool(existing["paid"])
+            paid_at = existing["paid_at"]
+            adjustment = existing["adjustment"]
+            created_at = existing["created_at"]
+        else:
+            cursor = conn.execute(
+                """INSERT INTO allowance_bills
+                   (student_name, period_start, period_end, earned_amount, adjustment, total_due)
+                   VALUES (?, ?, ?, ?, 0.0, ?)""",
+                (student_name, period_start, period_end, round(earned, 2), round(earned, 2)),
+            )
+            bill_id = cursor.lastrowid
+            paid = False
+            paid_at = None
+            adjustment = 0.0
+            created_at = datetime.now().isoformat()
+
+        # Fetch transactions for this bill
+        tx_rows = conn.execute(
+            "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
+            (bill_id,),
+        ).fetchall()
+        transactions = [
+            AllowanceTransaction(
+                id=tx["id"],
+                student_name=tx["student_name"],
+                bill_id=tx["bill_id"],
+                transaction_type=tx["transaction_type"],
+                amount=tx["amount"],
+                note=tx["note"],
+                created_at=tx["created_at"],
+            )
+            for tx in tx_rows
+        ]
+
+        bills.append(
+            AllowanceBill(
+                id=bill_id,
+                student_name=student_name,
+                period_start=period_start,
+                period_end=period_end,
+                earned_amount=round(earned, 2),
+                adjustment=adjustment,
+                total_due=round(earned + adjustment, 2),
+                paid=paid,
+                paid_at=paid_at,
+                created_at=created_at,
+                transactions=transactions,
+            )
+        )
+
+    return bills
+
+
+@app.get("/api/admin/bills", response_model=AllowanceBillSummary)
+async def get_bills(
+    student_name: str | None = None,
+    period_start: str | None = None,
+    period_end: str | None = None,
+    _admin: str = Depends(require_admin),
+):
+    """Get allowance bills. Auto-generates bills for the current period."""
+    if not period_start or not period_end:
+        period_start, period_end = _get_current_bill_period()
+
+    with get_db() as conn:
+        bills = _generate_bills_for_period(conn, period_start, period_end)
+
+    if student_name:
+        bills = [b for b in bills if student_name.lower() in b.student_name.lower()]
+
+    total_unpaid = round(sum(b.total_due for b in bills if not b.paid), 2)
+    total_paid = round(sum(b.total_due for b in bills if b.paid), 2)
+
+    return AllowanceBillSummary(
+        bills=bills,
+        total_unpaid=total_unpaid,
+        total_paid=total_paid,
+    )
+
+
+@app.get("/api/admin/bills/history", response_model=AllowanceBillSummary)
+async def get_bills_history(
+    _admin: str = Depends(require_admin),
+):
+    """Get all historical bills across all periods."""
+    with get_db() as conn:
+        # First generate current period bills
+        period_start, period_end = _get_current_bill_period()
+        _generate_bills_for_period(conn, period_start, period_end)
+
+        rows = conn.execute(
+            "SELECT * FROM allowance_bills ORDER BY period_start DESC, student_name"
+        ).fetchall()
+
+        bills: list[AllowanceBill] = []
+        for row in rows:
+            tx_rows = conn.execute(
+                "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
+                (row["id"],),
+            ).fetchall()
+            transactions = [
+                AllowanceTransaction(
+                    id=tx["id"],
+                    student_name=tx["student_name"],
+                    bill_id=tx["bill_id"],
+                    transaction_type=tx["transaction_type"],
+                    amount=tx["amount"],
+                    note=tx["note"],
+                    created_at=tx["created_at"],
+                )
+                for tx in tx_rows
+            ]
+            bills.append(
+                AllowanceBill(
+                    id=row["id"],
+                    student_name=row["student_name"],
+                    period_start=row["period_start"],
+                    period_end=row["period_end"],
+                    earned_amount=row["earned_amount"],
+                    adjustment=row["adjustment"],
+                    total_due=row["total_due"],
+                    paid=bool(row["paid"]),
+                    paid_at=row["paid_at"],
+                    created_at=row["created_at"],
+                    transactions=transactions,
+                )
+            )
+
+    total_unpaid = round(sum(b.total_due for b in bills if not b.paid), 2)
+    total_paid = round(sum(b.total_due for b in bills if b.paid), 2)
+
+    return AllowanceBillSummary(
+        bills=bills,
+        total_unpaid=total_unpaid,
+        total_paid=total_paid,
+    )
+
+
+@app.post("/api/admin/bills/{bill_id}/pay", response_model=AllowanceBill)
+async def mark_bill_paid(
+    bill_id: int,
+    _admin: str = Depends(require_admin),
+):
+    """Mark a bill as paid."""
+    with get_db() as conn:
+        bill = conn.execute(
+            "SELECT * FROM allowance_bills WHERE id = ?", (bill_id,)
+        ).fetchone()
+        if not bill:
+            raise HTTPException(status_code=404, detail="Bill not found")
+
+        if bill["paid"]:
+            raise HTTPException(status_code=400, detail="Bill already paid")
+
+        paid_at = datetime.now().isoformat()
+        conn.execute(
+            "UPDATE allowance_bills SET paid = 1, paid_at = ? WHERE id = ?",
+            (paid_at, bill_id),
+        )
+
+        # Record payment transaction
+        conn.execute(
+            """INSERT INTO allowance_transactions
+               (student_name, bill_id, transaction_type, amount, note)
+               VALUES (?, ?, 'payment', ?, 'Marked as paid')""",
+            (bill["student_name"], bill_id, bill["total_due"]),
+        )
+
+        # Re-fetch bill with transactions
+        tx_rows = conn.execute(
+            "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
+            (bill_id,),
+        ).fetchall()
+
+        return AllowanceBill(
+            id=bill_id,
+            student_name=bill["student_name"],
+            period_start=bill["period_start"],
+            period_end=bill["period_end"],
+            earned_amount=bill["earned_amount"],
+            adjustment=bill["adjustment"],
+            total_due=bill["total_due"],
+            paid=True,
+            paid_at=paid_at,
+            created_at=bill["created_at"],
+            transactions=[
+                AllowanceTransaction(
+                    id=tx["id"],
+                    student_name=tx["student_name"],
+                    bill_id=tx["bill_id"],
+                    transaction_type=tx["transaction_type"],
+                    amount=tx["amount"],
+                    note=tx["note"],
+                    created_at=tx["created_at"],
+                )
+                for tx in tx_rows
+            ],
+        )
+
+
+@app.post("/api/admin/bills/{bill_id}/unpay", response_model=AllowanceBill)
+async def mark_bill_unpaid(
+    bill_id: int,
+    _admin: str = Depends(require_admin),
+):
+    """Undo paid status on a bill."""
+    with get_db() as conn:
+        bill = conn.execute(
+            "SELECT * FROM allowance_bills WHERE id = ?", (bill_id,)
+        ).fetchone()
+        if not bill:
+            raise HTTPException(status_code=404, detail="Bill not found")
+
+        if not bill["paid"]:
+            raise HTTPException(status_code=400, detail="Bill is not paid")
+
+        conn.execute(
+            "UPDATE allowance_bills SET paid = 0, paid_at = NULL WHERE id = ?",
+            (bill_id,),
+        )
+
+        # Record undo transaction
+        conn.execute(
+            """INSERT INTO allowance_transactions
+               (student_name, bill_id, transaction_type, amount, note)
+               VALUES (?, ?, 'undo_payment', ?, 'Payment reversed')""",
+            (bill["student_name"], bill_id, -bill["total_due"]),
+        )
+
+        tx_rows = conn.execute(
+            "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
+            (bill_id,),
+        ).fetchall()
+
+        return AllowanceBill(
+            id=bill_id,
+            student_name=bill["student_name"],
+            period_start=bill["period_start"],
+            period_end=bill["period_end"],
+            earned_amount=bill["earned_amount"],
+            adjustment=bill["adjustment"],
+            total_due=bill["total_due"],
+            paid=False,
+            paid_at=None,
+            created_at=bill["created_at"],
+            transactions=[
+                AllowanceTransaction(
+                    id=tx["id"],
+                    student_name=tx["student_name"],
+                    bill_id=tx["bill_id"],
+                    transaction_type=tx["transaction_type"],
+                    amount=tx["amount"],
+                    note=tx["note"],
+                    created_at=tx["created_at"],
+                )
+                for tx in tx_rows
+            ],
+        )
+
+
+@app.post("/api/admin/bills/{bill_id}/adjust", response_model=AllowanceBill)
+async def adjust_bill(
+    bill_id: int,
+    data: AllowanceAdjustRequest,
+    _admin: str = Depends(require_admin),
+):
+    """Add or subtract an amount from a bill."""
+    with get_db() as conn:
+        bill = conn.execute(
+            "SELECT * FROM allowance_bills WHERE id = ?", (bill_id,)
+        ).fetchone()
+        if not bill:
+            raise HTTPException(status_code=404, detail="Bill not found")
+
+        new_adjustment = round(bill["adjustment"] + data.amount, 2)
+        new_total = round(bill["earned_amount"] + new_adjustment, 2)
+
+        if new_total < 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Adjustment would make total negative",
+            )
+
+        conn.execute(
+            "UPDATE allowance_bills SET adjustment = ?, total_due = ? WHERE id = ?",
+            (new_adjustment, new_total, bill_id),
+        )
+
+        tx_type = "add" if data.amount >= 0 else "subtract"
+        note = data.note or (
+            f"Added ${abs(data.amount):.2f}" if data.amount >= 0 else f"Subtracted ${abs(data.amount):.2f}"
+        )
+        conn.execute(
+            """INSERT INTO allowance_transactions
+               (student_name, bill_id, transaction_type, amount, note)
+               VALUES (?, ?, ?, ?, ?)""",
+            (bill["student_name"], bill_id, tx_type, data.amount, note),
+        )
+
+        tx_rows = conn.execute(
+            "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
+            (bill_id,),
+        ).fetchall()
+
+        return AllowanceBill(
+            id=bill_id,
+            student_name=bill["student_name"],
+            period_start=bill["period_start"],
+            period_end=bill["period_end"],
+            earned_amount=bill["earned_amount"],
+            adjustment=new_adjustment,
+            total_due=new_total,
+            paid=bool(bill["paid"]),
+            paid_at=bill["paid_at"],
+            created_at=bill["created_at"],
+            transactions=[
+                AllowanceTransaction(
+                    id=tx["id"],
+                    student_name=tx["student_name"],
+                    bill_id=tx["bill_id"],
+                    transaction_type=tx["transaction_type"],
+                    amount=tx["amount"],
+                    note=tx["note"],
+                    created_at=tx["created_at"],
+                )
+                for tx in tx_rows
+            ],
+        )
+
+
+# ---------------------------------------------------------------------------
+# Spelling endpoints
+# ---------------------------------------------------------------------------
+
+@app.post("/api/spelling/tests", response_model=SpellingTestResponse)
+async def create_spelling_test(data: SpellingTestCreate):
+    """Create a new spelling test with generated words."""
+    words = await asyncio.to_thread(
+        generate_spelling_list,
+        grade_level=data.grade_level,
+        num_words=data.num_words,
+    )
+
+    with get_db() as conn:
+        cursor = conn.execute(
+            """INSERT INTO spelling_tests (student_name, age, grade_level, num_words, total_words)
+               VALUES (?, ?, ?, ?, ?)""",
+            (data.student_name, data.age, data.grade_level, data.num_words, data.num_words),
+        )
+        test_id = cursor.lastrowid
+
+        word_responses: list[SpellingWordResponse] = []
+        for w in words:
+            w_cursor = conn.execute(
+                """INSERT INTO spelling_words (test_id, word, hint, difficulty)
+                   VALUES (?, ?, ?, ?)""",
+                (test_id, w.word, w.hint, w.difficulty),
+            )
+            word_responses.append(SpellingWordResponse(
+                id=w_cursor.lastrowid,
+                word=w.word,
+                hint=w.hint,
+                difficulty=w.difficulty,
+            ))
+
+        return SpellingTestResponse(
+            id=test_id,
+            student_name=data.student_name,
+            age=data.age,
+            grade_level=data.grade_level,
+            num_words=data.num_words,
+            score=0,
+            total_words=data.num_words,
+            completed=False,
+            created_at=datetime.now().isoformat(),
+            words=word_responses,
+        )
+
+
+@app.post("/api/spelling/tests/{test_id}/submit", response_model=SpellingTestResponse)
+async def submit_spelling_test(test_id: int, submission: SpellingTestSubmit):
+    """Submit answers for a spelling test and get results."""
+    with get_db() as conn:
+        test_row = conn.execute(
+            "SELECT * FROM spelling_tests WHERE id = ?", (test_id,)
+        ).fetchone()
+        if not test_row:
+            raise HTTPException(status_code=404, detail="Spelling test not found")
+
+        if test_row["completed"]:
+            raise HTTPException(status_code=400, detail="Test already completed")
+
+        score = 0
+        for answer in submission.answers:
+            word_row = conn.execute(
+                "SELECT * FROM spelling_words WHERE id = ? AND test_id = ?",
+                (answer.word_id, test_id),
+            ).fetchone()
+
+            if not word_row:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Word {answer.word_id} not found in this test",
+                )
+
+            is_correct = answer.student_answer.strip().lower() == word_row["word"].strip().lower()
+            if is_correct:
+                score += 1
+
+            conn.execute(
+                """UPDATE spelling_words
+                   SET student_answer = ?, is_correct = ?
+                   WHERE id = ?""",
+                (answer.student_answer.strip(), 1 if is_correct else 0, answer.word_id),
+            )
+
+        completed_at = datetime.now().isoformat()
+        conn.execute(
+            "UPDATE spelling_tests SET score = ?, completed = 1, completed_at = ? WHERE id = ?",
+            (score, completed_at, test_id),
+        )
+
+        words = conn.execute(
+            "SELECT * FROM spelling_words WHERE test_id = ? ORDER BY id", (test_id,)
+        ).fetchall()
+
+        return SpellingTestResponse(
+            id=test_id,
+            student_name=test_row["student_name"],
+            age=test_row["age"],
+            grade_level=test_row["grade_level"],
+            num_words=test_row["num_words"],
+            score=score,
+            total_words=test_row["total_words"],
+            completed=True,
+            created_at=test_row["created_at"],
+            completed_at=completed_at,
+            words=[
+                SpellingWordResponse(
+                    id=w["id"],
+                    word=w["word"],
+                    hint=w["hint"],
+                    difficulty=w["difficulty"],
+                    student_answer=w["student_answer"],
+                    is_correct=bool(w["is_correct"]) if w["is_correct"] is not None else None,
+                )
+                for w in words
+            ],
+        )
+
+
+@app.get("/api/spelling/tests", response_model=list[SpellingTestSummary])
+async def list_spelling_tests(student_name: str | None = None):
+    """List all spelling tests, optionally filtered by student name."""
+    with get_db() as conn:
+        if student_name:
+            rows = conn.execute(
+                "SELECT * FROM spelling_tests WHERE student_name LIKE ? ORDER BY created_at DESC",
+                (f"%{student_name}%",),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM spelling_tests ORDER BY created_at DESC"
+            ).fetchall()
+
+        return [
+            SpellingTestSummary(
+                id=row["id"],
+                student_name=row["student_name"],
+                age=row["age"],
+                grade_level=row["grade_level"],
+                num_words=row["num_words"],
+                score=row["score"],
+                total_words=row["total_words"],
+                completed=bool(row["completed"]),
+                created_at=row["created_at"],
+                completed_at=row["completed_at"],
+                percentage=round((row["score"] / row["total_words"] * 100), 1)
+                if row["total_words"] > 0
+                else 0.0,
+            )
+            for row in rows
+        ]
+
+
+@app.get("/api/spelling/tests/{test_id}", response_model=SpellingTestResponse)
+async def get_spelling_test(test_id: int):
+    """Get a specific spelling test with all words and answers."""
+    with get_db() as conn:
+        test_row = conn.execute(
+            "SELECT * FROM spelling_tests WHERE id = ?", (test_id,)
+        ).fetchone()
+        if not test_row:
+            raise HTTPException(status_code=404, detail="Spelling test not found")
+
+        words = conn.execute(
+            "SELECT * FROM spelling_words WHERE test_id = ? ORDER BY id", (test_id,)
+        ).fetchall()
+
+        return SpellingTestResponse(
+            id=test_row["id"],
+            student_name=test_row["student_name"],
+            age=test_row["age"],
+            grade_level=test_row["grade_level"],
+            num_words=test_row["num_words"],
+            score=test_row["score"],
+            total_words=test_row["total_words"],
+            completed=bool(test_row["completed"]),
+            created_at=test_row["created_at"],
+            completed_at=test_row["completed_at"],
+            words=[
+                SpellingWordResponse(
+                    id=w["id"],
+                    word=w["word"],
+                    hint=w["hint"],
+                    difficulty=w["difficulty"],
+                    student_answer=w["student_answer"],
+                    is_correct=bool(w["is_correct"]) if w["is_correct"] is not None else None,
+                )
+                for w in words
+            ],
+        )
+
+
+@app.post("/api/spelling/tests/{test_id}/retake", response_model=SpellingTestResponse)
+async def retake_spelling_test(test_id: int):
+    """Create a new spelling test with the same parameters as a previous test."""
+    with get_db() as conn:
+        test_row = conn.execute(
+            "SELECT * FROM spelling_tests WHERE id = ?", (test_id,)
+        ).fetchone()
+        if not test_row:
+            raise HTTPException(status_code=404, detail="Spelling test not found")
+
+    new_test = SpellingTestCreate(
+        student_name=test_row["student_name"],
+        age=test_row["age"],
+        grade_level=test_row["grade_level"],
+        num_words=test_row["num_words"],
+    )
+    return await create_spelling_test(new_test)
+
+
+@app.delete("/api/spelling/tests/{test_id}")
+async def delete_spelling_test(test_id: int):
+    """Delete a spelling test and all its words."""
+    with get_db() as conn:
+        test_row = conn.execute(
+            "SELECT * FROM spelling_tests WHERE id = ?", (test_id,)
+        ).fetchone()
+        if not test_row:
+            raise HTTPException(status_code=404, detail="Spelling test not found")
+
+        conn.execute("DELETE FROM spelling_words WHERE test_id = ?", (test_id,))
+        conn.execute("DELETE FROM spelling_tests WHERE id = ?", (test_id,))
+
+        return {"message": "Spelling test deleted successfully"}
+
+
+@app.get("/api/spelling/tts/{word}")
+async def get_tts_audio(word: str):
+    """Generate text-to-speech audio for a spelling word.
+
+    Returns MP3 audio bytes using OpenAI TTS.
+    Falls back to a 404 if the API key is not configured.
+    """
+    audio_bytes = await asyncio.to_thread(generate_tts_audio, word)
+    if audio_bytes is None:
+        raise HTTPException(
+            status_code=404,
+            detail="TTS audio not available. Ensure OPENAI_API_KEY is set.",
+        )
+    return Response(
+        content=audio_bytes,
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
     )

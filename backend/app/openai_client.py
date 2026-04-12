@@ -1,8 +1,8 @@
-"""OpenAI integration for generating word problems.
+"""OpenAI integration for generating word problems and spelling words.
 
 The API key is loaded from the backend .env file (OPENAI_API_KEY).
 If the key is not set or the API call fails, the system falls back
-to template-based word problem generation.
+to template-based generation.
 """
 
 import json
@@ -136,3 +136,102 @@ def _operation_hint(operation: str) -> str:
         "division": "dividing numbers evenly (whole number result)",
     }
     return hints.get(operation, "basic arithmetic")
+
+
+# ---------------------------------------------------------------------------
+# Spelling word generation
+# ---------------------------------------------------------------------------
+
+def generate_spelling_words(
+    grade_level: int,
+    num_words: int,
+) -> list[dict[str, str]] | None:
+    """Use OpenAI to generate grade-appropriate spelling words.
+
+    Returns a list of dicts with keys "word" (str), "hint" (str),
+    and "difficulty" (str), or None if the API is unavailable.
+    """
+    client = _get_client()
+    if client is None:
+        return None
+
+    grade_desc = _grade_descriptor(grade_level)
+
+    prompt = (
+        f"Generate {num_words} spelling words appropriate for a {grade_desc} student. "
+        f"Include a mix of easy, medium, and hard words for that grade level. "
+        f"For each word, provide a short hint or definition (one sentence, age-appropriate). "
+        f"Respond ONLY with valid JSON in this exact format: "
+        f'{{"words": [{{"word": "example", "hint": "a thing used to show how something works", "difficulty": "easy"}}]}}'
+        f"\nDifficulty must be one of: easy, medium, hard."
+    )
+
+    try:
+        response = client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a spelling teacher who creates grade-appropriate spelling lists. "
+                        "Always respond with valid JSON only, no extra text."
+                    ),
+                },
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.8,
+            max_tokens=1500,
+        )
+
+        content = response.choices[0].message.content
+        if not content:
+            return None
+
+        # Strip markdown code fences if present
+        content = content.strip()
+        if content.startswith("```"):
+            lines = content.split("\n")
+            lines = [line for line in lines if not line.strip().startswith("```")]
+            content = "\n".join(lines).strip()
+
+        data = json.loads(content)
+        words_list = data.get("words", [])
+
+        result: list[dict[str, str]] = []
+        for item in words_list:
+            word = item.get("word", "").strip().lower()
+            hint = item.get("hint", "").strip()
+            difficulty = item.get("difficulty", "medium").strip().lower()
+            if difficulty not in ("easy", "medium", "hard"):
+                difficulty = "medium"
+            if word:
+                result.append({"word": word, "hint": hint, "difficulty": difficulty})
+
+        return result if result else None
+
+    except (OpenAIError, json.JSONDecodeError, KeyError, IndexError) as exc:
+        logger.warning("OpenAI spelling word generation failed: %s", exc)
+        return None
+
+
+def generate_tts_audio(word: str) -> bytes | None:
+    """Use OpenAI TTS to generate audio for a spelling word.
+
+    Returns MP3 audio bytes, or None if the API is unavailable.
+    """
+    client = _get_client()
+    if client is None:
+        return None
+
+    try:
+        response = client.audio.speech.create(
+            model="tts-1",
+            voice="alloy",
+            input=word,
+            response_format="mp3",
+        )
+        return response.content
+
+    except OpenAIError as exc:
+        logger.warning("OpenAI TTS generation failed for '%s': %s", word, exc)
+        return None
