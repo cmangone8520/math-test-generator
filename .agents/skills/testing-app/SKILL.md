@@ -1,3 +1,58 @@
+# Testing the Math Test Generator
+
+## Starting the App
+
+```bash
+# Terminal 1 - Backend
+cd backend && poetry run fastapi dev app/main.py --port 8000
+
+# Terminal 2 - Frontend
+cd frontend && npm run dev
+```
+
+Frontend: http://localhost:3004
+Backend: http://localhost:8000
+
+## Fresh Database
+
+Delete `backend/math_tests.db` before testing for a clean state.
+
+## Question Types by Grade
+
+- **Grades 1-4**: addition, subtraction, multiplication, division, word_problem
+- **Grades 5+**: adds algebra (one-step, two-step, variables both sides, distributive)
+- **Word problems**: have equation input field ("Write the equation:") + numeric answer
+- **Algebra**: shows "Solve for x:" label and "x =" prefix
+- Questions are randomly selected — use 10+ questions to get good coverage of types
+
+## Word Problem Equation Field
+
+- Equation input only appears for `word_problem` operation type with `correct_equation` set
+- Equation validation normalizes operators: `×`, `x`, `*` all treated as multiplication; `÷`, `/` both treated as division
+- Equation correctness is feedback only — does not affect the test score
+- Results page: correct equation = green text, wrong equation = red text with arrow to correct equation
+
+## Admin Dashboard
+
+- Click "Admin" in header nav
+- First visit: create admin account (username + password)
+- Dashboard shows allowance per student (score% = $amount, e.g. 80% = $0.80)
+
+## API Endpoints (useful for test data inspection)
+
+```bash
+# Get test details with all questions and answers
+curl http://localhost:8000/api/tests/{test_id}
+
+# Get student allowance
+curl http://localhost:8000/api/student/allowance/{student_name}
+```
+
+## OpenAI Integration
+
+- Set `OPENAI_API_KEY` in `backend/.env` for AI-generated word problems
+- Without API key, falls back to built-in templates (16 templates across 4 operations)
+- Template-based word problems always generate an equation; OpenAI may omit it gracefully
 # Testing the Math Test Generator App
 
 ## Starting the App
