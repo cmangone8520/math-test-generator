@@ -8,6 +8,9 @@ export interface Question {
   is_correct: boolean | null;
   operation: string;
   difficulty: string;
+  correct_equation: string | null;
+  student_equation: string | null;
+  equation_correct: boolean | null;
 }
 
 export interface Test {
@@ -48,6 +51,7 @@ export interface CreateTestRequest {
 export interface AnswerSubmit {
   question_id: number;
   student_answer: number;
+  student_equation?: string;
 }
 
 export async function createTest(data: CreateTestRequest): Promise<Test> {

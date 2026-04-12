@@ -54,8 +54,10 @@ def generate_word_problem(
         f"The problem should involve {op_hint}. "
         f"The answer must be a whole number (integer). "
         f"Keep the language age-appropriate and the scenario realistic. "
+        f"Also provide the mathematical equation that solves the problem "
+        f"(e.g. '3 + 5' or '6 × 4' or '10 - 3' or '20 ÷ 5'). "
         f"Respond ONLY with valid JSON in this exact format: "
-        f'{{"question": "...", "answer": 42}}'
+        f'{{"question": "...", "equation": "3 + 5", "answer": 8}}'
     )
 
     try:
@@ -91,13 +93,20 @@ def generate_word_problem(
 
         question = data.get("question")
         answer = data.get("answer")
+        equation = data.get("equation")
 
         if not isinstance(question, str) or question.strip() == "":
             return None
         if not isinstance(answer, (int, float)):
             return None
 
-        return {"question": question.strip(), "answer": float(answer)}
+        result: dict[str, str | float] = {
+            "question": question.strip(),
+            "answer": float(answer),
+        }
+        if isinstance(equation, str) and equation.strip():
+            result["equation"] = equation.strip()
+        return result
 
     except (OpenAIError, json.JSONDecodeError, KeyError, IndexError) as exc:
         logger.warning("OpenAI word problem generation failed: %s", exc)

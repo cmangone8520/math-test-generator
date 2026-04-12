@@ -12,6 +12,7 @@ class TestCreate(BaseModel):
 class AnswerSubmit(BaseModel):
     question_id: int
     student_answer: float
+    student_equation: Optional[str] = None
 
 
 class TestSubmit(BaseModel):
@@ -26,6 +27,9 @@ class QuestionResponse(BaseModel):
     is_correct: Optional[bool] = None
     operation: str
     difficulty: str
+    correct_equation: Optional[str] = None
+    student_equation: Optional[str] = None
+    equation_correct: Optional[bool] = None
 
 
 class TestResponse(BaseModel):

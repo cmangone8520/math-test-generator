@@ -51,9 +51,29 @@ def init_db():
                 is_correct INTEGER,
                 operation TEXT NOT NULL,
                 difficulty TEXT NOT NULL,
+                correct_equation TEXT,
+                student_equation TEXT,
+                equation_correct INTEGER,
                 FOREIGN KEY (test_id) REFERENCES tests(id) ON DELETE CASCADE
             );
 
+            -- Migration: add equation columns if they don't exist yet
+        """)
+
+        # Add equation columns to existing tables (safe to run multiple times)
+        for col, col_type in [
+            ("correct_equation", "TEXT"),
+            ("student_equation", "TEXT"),
+            ("equation_correct", "INTEGER"),
+        ]:
+            try:
+                conn.execute(
+                    f"ALTER TABLE questions ADD COLUMN {col} {col_type}"
+                )
+            except sqlite3.OperationalError:
+                pass  # Column already exists
+
+        conn.executescript("""
             CREATE TABLE IF NOT EXISTS admins (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE,
