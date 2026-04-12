@@ -53,4 +53,11 @@ def init_db():
                 difficulty TEXT NOT NULL,
                 FOREIGN KEY (test_id) REFERENCES tests(id) ON DELETE CASCADE
             );
+
+            CREATE TABLE IF NOT EXISTS admins (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
         """)

@@ -11,6 +11,8 @@ fastapi = {extras = ["standard"], version = "^0.135.3"}
 pydantic = "^2.12.5"
 openai = "^2.31.0"
 python-dotenv = "^1.2.2"
+bcrypt = "^5.0.0"
+python-jose = {extras = ["cryptography"], version = "^3.5.0"}
 
 
 [build-system]

@@ -97,3 +97,97 @@ export async function deleteTest(testId: number): Promise<void> {
   });
   if (!res.ok) throw new Error("Failed to delete test");
 }
+
+// ---------------------------------------------------------------------------
+// Admin / Auth API
+// ---------------------------------------------------------------------------
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  username: string;
+}
+
+export async function adminStatus(): Promise<{ admin_exists: boolean }> {
+  const res = await fetch(`${API_URL}/api/admin/status`);
+  if (!res.ok) throw new Error("Failed to check admin status");
+  return res.json();
+}
+
+export async function adminSetup(username: string, password: string): Promise<TokenResponse> {
+  const res = await fetch(`${API_URL}/api/admin/setup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Setup failed" }));
+    throw new Error(err.detail || "Setup failed");
+  }
+  return res.json();
+}
+
+export async function adminLogin(username: string, password: string): Promise<TokenResponse> {
+  const res = await fetch(`${API_URL}/api/admin/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Login failed" }));
+    throw new Error(err.detail || "Login failed");
+  }
+  return res.json();
+}
+
+export async function adminVerify(token: string): Promise<{ authenticated: boolean; username: string }> {
+  const res = await fetch(`${API_URL}/api/admin/verify`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Token invalid");
+  return res.json();
+}
+
+// ---------------------------------------------------------------------------
+// Allowance API
+// ---------------------------------------------------------------------------
+
+export interface AllowanceTestDetail {
+  test_id: number;
+  score: number;
+  total_questions: number;
+  percentage: number;
+  allowance: number;
+  grade_level: number;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface StudentAllowance {
+  student_name: string;
+  total_tests: number;
+  total_allowance: number;
+  average_percentage: number;
+  tests: AllowanceTestDetail[];
+}
+
+export interface AllowanceSummary {
+  total_allowance: number;
+  total_tests: number;
+  students: StudentAllowance[];
+}
+
+export async function getAllowance(token: string, studentName?: string): Promise<AllowanceSummary> {
+  const params = studentName ? `?student_name=${encodeURIComponent(studentName)}` : "";
+  const res = await fetch(`${API_URL}/api/admin/allowance${params}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Failed to fetch allowance data");
+  return res.json();
+}
+
+export async function getStudentAllowance(studentName: string): Promise<StudentAllowance> {
+  const res = await fetch(`${API_URL}/api/student/allowance/${encodeURIComponent(studentName)}`);
+  if (!res.ok) throw new Error("Failed to fetch student allowance");
+  return res.json();
+}

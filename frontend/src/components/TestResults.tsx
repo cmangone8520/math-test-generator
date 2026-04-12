@@ -1,5 +1,6 @@
 import { type Test } from "../api";
 import { Trophy, CheckCircle, XCircle, RotateCcw, Home } from "lucide-react";
+import AllowanceWidget from "./AllowanceWidget";
 
 interface TestResultsProps {
   test: Test;
@@ -47,6 +48,11 @@ export default function TestResults({ test, onRetake, onHome }: TestResultsProps
             {test.score} / {test.total_questions} correct {getGradeEmoji()}
           </div>
           <p className="text-white/80 mt-2 text-lg">{getGradeMessage()}</p>
+        </div>
+
+        {/* Allowance widget */}
+        <div className="px-8 pt-6">
+          <AllowanceWidget studentName={test.student_name} />
         </div>
 
         {/* Questions review */}

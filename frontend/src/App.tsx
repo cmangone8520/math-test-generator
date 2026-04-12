@@ -1,18 +1,58 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import CreateTest from "./components/CreateTest";
 import TakeTest from "./components/TakeTest";
 import TestResults from "./components/TestResults";
 import TestHistory from "./components/TestHistory";
-import { retakeTest, type Test } from "./api";
-import { Calculator, Plus, History } from "lucide-react";
+import AdminLogin from "./components/AdminLogin";
+import AllowanceDashboard from "./components/AllowanceDashboard";
+import AllowanceWidget from "./components/AllowanceWidget";
+import { retakeTest, adminVerify, type Test } from "./api";
+import { Calculator, Plus, History, Shield, DollarSign } from "lucide-react";
 
-type View = "home" | "create" | "test" | "results" | "history";
+type View = "home" | "create" | "test" | "results" | "history" | "admin-login" | "allowance";
 
 function App() {
   const [view, setView] = useState<View>("home");
   const [currentTest, setCurrentTest] = useState<Test | null>(null);
   const [completedTest, setCompletedTest] = useState<Test | null>(null);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminUsername, setAdminUsername] = useState<string | null>(null);
+  const [allowanceName, setAllowanceName] = useState("");
+  const [allowanceLookup, setAllowanceLookup] = useState<string | null>(null);
+
+  // Restore admin session from localStorage on mount
+  useEffect(() => {
+    const savedToken = localStorage.getItem("admin_token");
+    const savedUsername = localStorage.getItem("admin_username");
+    if (savedToken && savedUsername) {
+      adminVerify(savedToken)
+        .then(() => {
+          setAdminToken(savedToken);
+          setAdminUsername(savedUsername);
+        })
+        .catch(() => {
+          localStorage.removeItem("admin_token");
+          localStorage.removeItem("admin_username");
+        });
+    }
+  }, []);
+
+  const handleAdminAuthenticated = (token: string, username: string) => {
+    setAdminToken(token);
+    setAdminUsername(username);
+    localStorage.setItem("admin_token", token);
+    localStorage.setItem("admin_username", username);
+    setView("allowance");
+  };
+
+  const handleAdminLogout = () => {
+    setAdminToken(null);
+    setAdminUsername(null);
+    localStorage.removeItem("admin_token");
+    localStorage.removeItem("admin_username");
+    setView("home");
+  };
 
   const handleTestCreated = (test: Test) => {
     setCurrentTest(test);
@@ -92,6 +132,19 @@ function App() {
                 <History size={16} />
                 History
               </button>
+              <button
+                onClick={() => {
+                  if (adminToken) {
+                    setView("allowance");
+                  } else {
+                    setView("admin-login");
+                  }
+                }}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-amber-600 bg-amber-50 rounded-lg hover:bg-amber-100 transition-colors"
+              >
+                <Shield size={16} />
+                Admin
+              </button>
             </nav>
           </div>
         </div>
@@ -129,6 +182,48 @@ function App() {
                 <History size={22} />
                 View History
               </button>
+            </div>
+
+            {/* My Allowance lookup */}
+            <div className="mt-12 max-w-md mx-auto">
+              <div className="bg-white rounded-xl shadow-md border border-gray-100 p-6">
+                <div className="flex items-center gap-2 mb-3">
+                  <DollarSign size={20} className="text-emerald-600" />
+                  <h3 className="font-semibold text-gray-800">My Allowance</h3>
+                </div>
+                <p className="text-gray-500 text-sm mb-4">
+                  Enter your name to see your allowance earned from tests.
+                </p>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (allowanceName.trim()) {
+                      setAllowanceLookup(allowanceName.trim());
+                    }
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    type="text"
+                    value={allowanceName}
+                    onChange={(e) => setAllowanceName(e.target.value)}
+                    placeholder="Your name"
+                    className="flex-1 px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!allowanceName.trim()}
+                    className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-medium text-sm hover:bg-emerald-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Check
+                  </button>
+                </form>
+                {allowanceLookup && (
+                  <div className="mt-4">
+                    <AllowanceWidget studentName={allowanceLookup} />
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Feature cards */}
@@ -196,6 +291,21 @@ function App() {
             onViewTest={handleViewTestFromHistory}
             onRetakeTest={handleRetakeFromHistory}
             refreshKey={historyRefresh}
+          />
+        )}
+
+        {view === "admin-login" && (
+          <AdminLogin
+            onAuthenticated={handleAdminAuthenticated}
+            onCancel={goHome}
+          />
+        )}
+
+        {view === "allowance" && adminToken && adminUsername && (
+          <AllowanceDashboard
+            token={adminToken}
+            username={adminUsername}
+            onLogout={handleAdminLogout}
           />
         )}
       </main>
