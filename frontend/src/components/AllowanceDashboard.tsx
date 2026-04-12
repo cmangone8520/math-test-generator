@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { getAllowance, type AllowanceSummary, type StudentAllowance } from "../api";
-import { DollarSign, Search, ChevronDown, ChevronUp, LogOut, TrendingUp } from "lucide-react";
+import { DollarSign, Search, ChevronDown, ChevronUp, LogOut, TrendingUp, Receipt } from "lucide-react";
+import AllowanceBilling from "./AllowanceBilling";
 
 interface AllowanceDashboardProps {
   token: string;
@@ -14,6 +15,7 @@ export default function AllowanceDashboard({ token, username, onLogout }: Allowa
   const [error, setError] = useState("");
   const [searchName, setSearchName] = useState("");
   const [expandedStudent, setExpandedStudent] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"overview" | "bills">("overview");
 
   useEffect(() => {
     loadAllowance();
@@ -87,6 +89,38 @@ export default function AllowanceDashboard({ token, username, onLogout }: Allowa
           </div>
         </div>
 
+        {/* Tabs */}
+        <div className="flex border-b border-gray-200 px-8 pt-4">
+          <button
+            onClick={() => setActiveTab("overview")}
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${
+              activeTab === "overview"
+                ? "border-amber-600 text-amber-700"
+                : "border-transparent text-gray-500 hover:text-gray-700"
+            }`}
+          >
+            <DollarSign size={16} />
+            Allowance Overview
+          </button>
+          <button
+            onClick={() => setActiveTab("bills")}
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${
+              activeTab === "bills"
+                ? "border-amber-600 text-amber-700"
+                : "border-transparent text-gray-500 hover:text-gray-700"
+            }`}
+          >
+            <Receipt size={16} />
+            Weekly Bills
+          </button>
+        </div>
+
+        {activeTab === "bills" ? (
+          <div className="p-8">
+            <AllowanceBilling token={token} />
+          </div>
+        ) : (
+        <>
         {/* Grand total cards */}
         {data && (
           <div className="grid grid-cols-2 gap-4 px-8 pt-6">
@@ -199,6 +233,13 @@ export default function AllowanceDashboard({ token, username, onLogout }: Allowa
                                 {test.percentage}%
                               </div>
                               <div className="text-sm">
+                                <span className={`text-xs font-semibold px-1.5 py-0.5 rounded mr-1.5 ${
+                                  test.test_type === "spelling"
+                                    ? "bg-amber-100 text-amber-700"
+                                    : "bg-blue-100 text-blue-700"
+                                }`}>
+                                  {test.test_type === "spelling" ? "Spelling" : "Math"}
+                                </span>
                                 <span className="text-gray-700">
                                   Grade {test.grade_level} · {test.score}/{test.total_questions} correct
                                 </span>
@@ -220,6 +261,8 @@ export default function AllowanceDashboard({ token, username, onLogout }: Allowa
             </div>
           )}
         </div>
+        </>
+        )}
       </div>
     </div>
   );

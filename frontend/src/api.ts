@@ -158,6 +158,7 @@ export async function adminVerify(token: string): Promise<{ authenticated: boole
 
 export interface AllowanceTestDetail {
   test_id: number;
+  test_type: string;  // "math" or "spelling"
   score: number;
   total_questions: number;
   percentage: number;
@@ -193,5 +194,202 @@ export async function getAllowance(token: string, studentName?: string): Promise
 export async function getStudentAllowance(studentName: string): Promise<StudentAllowance> {
   const res = await fetch(`${API_URL}/api/student/allowance/${encodeURIComponent(studentName)}`);
   if (!res.ok) throw new Error("Failed to fetch student allowance");
+  return res.json();
+}
+
+// ---------------------------------------------------------------------------
+// Spelling API
+// ---------------------------------------------------------------------------
+
+export interface SpellingWord {
+  id: number;
+  word: string;
+  hint: string | null;
+  difficulty: string;
+  student_answer: string | null;
+  is_correct: boolean | null;
+}
+
+export interface SpellingTest {
+  id: number;
+  student_name: string;
+  age: number;
+  grade_level: number;
+  num_words: number;
+  score: number;
+  total_words: number;
+  completed: boolean;
+  created_at: string;
+  completed_at: string | null;
+  words: SpellingWord[];
+}
+
+export interface SpellingTestSummary {
+  id: number;
+  student_name: string;
+  age: number;
+  grade_level: number;
+  num_words: number;
+  score: number;
+  total_words: number;
+  completed: boolean;
+  created_at: string;
+  completed_at: string | null;
+  percentage: number;
+}
+
+export interface CreateSpellingTestRequest {
+  student_name: string;
+  age: number;
+  grade_level: number;
+  num_words: number;
+}
+
+export interface SpellingAnswerSubmit {
+  word_id: number;
+  student_answer: string;
+}
+
+export async function createSpellingTest(data: CreateSpellingTestRequest): Promise<SpellingTest> {
+  const res = await fetch(`${API_URL}/api/spelling/tests`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error("Failed to create spelling test");
+  return res.json();
+}
+
+export async function submitSpellingTest(testId: number, answers: SpellingAnswerSubmit[]): Promise<SpellingTest> {
+  const res = await fetch(`${API_URL}/api/spelling/tests/${testId}/submit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ answers }),
+  });
+  if (!res.ok) throw new Error("Failed to submit spelling test");
+  return res.json();
+}
+
+export async function getSpellingTests(studentName?: string): Promise<SpellingTestSummary[]> {
+  const params = studentName ? `?student_name=${encodeURIComponent(studentName)}` : "";
+  const res = await fetch(`${API_URL}/api/spelling/tests${params}`);
+  if (!res.ok) throw new Error("Failed to fetch spelling tests");
+  return res.json();
+}
+
+export async function getSpellingTest(testId: number): Promise<SpellingTest> {
+  const res = await fetch(`${API_URL}/api/spelling/tests/${testId}`);
+  if (!res.ok) throw new Error("Failed to fetch spelling test");
+  return res.json();
+}
+
+export async function retakeSpellingTest(testId: number): Promise<SpellingTest> {
+  const res = await fetch(`${API_URL}/api/spelling/tests/${testId}/retake`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error("Failed to retake spelling test");
+  return res.json();
+}
+
+export function getSpellingTtsUrl(word: string): string {
+  return `${API_URL}/api/spelling/tts/${encodeURIComponent(word)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Allowance Billing API
+// ---------------------------------------------------------------------------
+
+export interface AllowanceTransaction {
+  id: number;
+  student_name: string;
+  bill_id: number | null;
+  transaction_type: string;
+  amount: number;
+  note: string | null;
+  created_at: string;
+}
+
+export interface AllowanceBill {
+  id: number;
+  student_name: string;
+  period_start: string;
+  period_end: string;
+  earned_amount: number;
+  adjustment: number;
+  total_due: number;
+  paid: boolean;
+  paid_at: string | null;
+  created_at: string;
+  transactions: AllowanceTransaction[];
+}
+
+export interface AllowanceBillSummary {
+  bills: AllowanceBill[];
+  total_unpaid: number;
+  total_paid: number;
+}
+
+export async function getBills(
+  token: string,
+  studentName?: string,
+  periodStart?: string,
+  periodEnd?: string,
+): Promise<AllowanceBillSummary> {
+  const params = new URLSearchParams();
+  if (studentName) params.set("student_name", studentName);
+  if (periodStart) params.set("period_start", periodStart);
+  if (periodEnd) params.set("period_end", periodEnd);
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  const res = await fetch(`${API_URL}/api/admin/bills${qs}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Failed to fetch bills");
+  return res.json();
+}
+
+export async function getBillsHistory(token: string): Promise<AllowanceBillSummary> {
+  const res = await fetch(`${API_URL}/api/admin/bills/history`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Failed to fetch bill history");
+  return res.json();
+}
+
+export async function markBillPaid(token: string, billId: number): Promise<AllowanceBill> {
+  const res = await fetch(`${API_URL}/api/admin/bills/${billId}/pay`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Failed to mark bill as paid");
+  return res.json();
+}
+
+export async function markBillUnpaid(token: string, billId: number): Promise<AllowanceBill> {
+  const res = await fetch(`${API_URL}/api/admin/bills/${billId}/unpay`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Failed to undo payment");
+  return res.json();
+}
+
+export async function adjustBill(
+  token: string,
+  billId: number,
+  amount: number,
+  note?: string,
+): Promise<AllowanceBill> {
+  const res = await fetch(`${API_URL}/api/admin/bills/${billId}/adjust`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ amount, note }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Adjustment failed" }));
+    throw new Error(err.detail || "Adjustment failed");
+  }
   return res.json();
 }

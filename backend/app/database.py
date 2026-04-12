@@ -80,4 +80,52 @@ def init_db():
                 password_hash TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS spelling_tests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_name TEXT NOT NULL,
+                age INTEGER NOT NULL,
+                grade_level INTEGER NOT NULL,
+                num_words INTEGER NOT NULL,
+                score INTEGER DEFAULT 0,
+                total_words INTEGER DEFAULT 0,
+                completed INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                completed_at TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS spelling_words (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                test_id INTEGER NOT NULL,
+                word TEXT NOT NULL,
+                hint TEXT,
+                difficulty TEXT NOT NULL,
+                student_answer TEXT,
+                is_correct INTEGER,
+                FOREIGN KEY (test_id) REFERENCES spelling_tests(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS allowance_bills (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_name TEXT NOT NULL,
+                period_start TEXT NOT NULL,
+                period_end TEXT NOT NULL,
+                earned_amount REAL NOT NULL DEFAULT 0.0,
+                adjustment REAL NOT NULL DEFAULT 0.0,
+                total_due REAL NOT NULL DEFAULT 0.0,
+                paid INTEGER NOT NULL DEFAULT 0,
+                paid_at TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS allowance_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_name TEXT NOT NULL,
+                bill_id INTEGER,
+                transaction_type TEXT NOT NULL,
+                amount REAL NOT NULL,
+                note TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (bill_id) REFERENCES allowance_bills(id) ON DELETE SET NULL
+            );
         """)

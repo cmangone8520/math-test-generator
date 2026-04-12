@@ -110,6 +110,13 @@ export default function AllowanceWidget({ studentName }: AllowanceWidgetProps) {
                             : "bg-red-500"
                     }`}
                   />
+                  <span className={`text-xs font-semibold px-1.5 py-0.5 rounded ${
+                    test.test_type === "spelling"
+                      ? "bg-amber-100 text-amber-700"
+                      : "bg-blue-100 text-blue-700"
+                  }`}>
+                    {test.test_type === "spelling" ? "Spelling" : "Math"}
+                  </span>
                   <span className="text-gray-700">
                     Grade {test.grade_level} · {test.score}/{test.total_questions}
                   </span>

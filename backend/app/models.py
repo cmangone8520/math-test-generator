@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, Literal
 
 
 class TestCreate(BaseModel):
@@ -86,6 +86,7 @@ class TokenResponse(BaseModel):
 
 class AllowanceTestDetail(BaseModel):
     test_id: int
+    test_type: str = "math"  # "math" or "spelling"
     score: int
     total_questions: int
     percentage: float
@@ -107,3 +108,99 @@ class AllowanceSummary(BaseModel):
     total_allowance: float
     total_tests: int
     students: list[StudentAllowance] = []
+
+
+# ---------------------------------------------------------------------------
+# Spelling models
+# ---------------------------------------------------------------------------
+
+class SpellingTestCreate(BaseModel):
+    student_name: str = Field(..., min_length=1, max_length=100)
+    age: int = Field(..., ge=4, le=18)
+    grade_level: int = Field(..., ge=1, le=12)
+    num_words: int = Field(default=10, ge=5, le=30)
+
+
+class SpellingAnswerSubmit(BaseModel):
+    word_id: int
+    student_answer: str
+
+
+class SpellingTestSubmit(BaseModel):
+    answers: list[SpellingAnswerSubmit]
+
+
+class SpellingWordResponse(BaseModel):
+    id: int
+    word: str
+    hint: Optional[str] = None
+    difficulty: str
+    student_answer: Optional[str] = None
+    is_correct: Optional[bool] = None
+
+
+class SpellingTestResponse(BaseModel):
+    id: int
+    student_name: str
+    age: int
+    grade_level: int
+    num_words: int
+    score: int
+    total_words: int
+    completed: bool
+    created_at: str
+    completed_at: Optional[str] = None
+    words: list[SpellingWordResponse] = []
+
+
+class SpellingTestSummary(BaseModel):
+    id: int
+    student_name: str
+    age: int
+    grade_level: int
+    num_words: int
+    score: int
+    total_words: int
+    completed: bool
+    created_at: str
+    completed_at: Optional[str] = None
+    percentage: float = 0.0
+
+
+# ---------------------------------------------------------------------------
+# Allowance billing models
+# ---------------------------------------------------------------------------
+
+class AllowanceTransaction(BaseModel):
+    id: int
+    student_name: str
+    bill_id: Optional[int] = None
+    transaction_type: str  # "payment", "add", "subtract"
+    amount: float
+    note: Optional[str] = None
+    created_at: str
+
+
+class AllowanceBill(BaseModel):
+    id: int
+    student_name: str
+    period_start: str
+    period_end: str
+    earned_amount: float
+    adjustment: float
+    total_due: float
+    paid: bool
+    paid_at: Optional[str] = None
+    created_at: str
+    transactions: list[AllowanceTransaction] = []
+
+
+class AllowanceBillSummary(BaseModel):
+    bills: list[AllowanceBill] = []
+    total_unpaid: float = 0.0
+    total_paid: float = 0.0
+
+
+class AllowanceAdjustRequest(BaseModel):
+    amount: float = Field(..., description="Amount to add (positive) or subtract (negative)")
+    note: Optional[str] = None
