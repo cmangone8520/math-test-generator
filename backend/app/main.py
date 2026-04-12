@@ -4,14 +4,18 @@ import re as _re
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.database import get_db, init_db
 from app.models import (
     AdminLogin,
     AdminSetup,
+    AllowanceAdjustRequest,
+    AllowanceBill,
+    AllowanceBillSummary,
     AllowanceSummary,
     AllowanceTestDetail,
+    AllowanceTransaction,
     QuestionResponse,
     SpellingAnswerSubmit,
     SpellingTestCreate,
@@ -592,6 +596,408 @@ async def get_student_allowance(student_name: str):
         average_percentage=avg_pct,
         tests=test_details,
     )
+
+
+# ---------------------------------------------------------------------------
+# Allowance billing endpoints (admin-only)
+# ---------------------------------------------------------------------------
+
+def _get_current_bill_period() -> tuple[str, str]:
+    """Get the current 7-day billing period (Monday to Sunday)."""
+    today = datetime.now().date()
+    # Find the most recent Monday (start of the week)
+    start = today - timedelta(days=today.weekday())
+    end = start + timedelta(days=6)
+    return start.isoformat(), end.isoformat()
+
+
+def _generate_bills_for_period(
+    conn, period_start: str, period_end: str
+) -> list[AllowanceBill]:
+    """Generate or fetch bills for a given 7-day period.
+
+    Calculates earned amounts from completed tests within the period and
+    creates bill records if they don't already exist.
+    """
+    # Find all completed math tests in this period
+    math_rows = conn.execute(
+        """SELECT student_name, score, total_questions FROM tests
+           WHERE completed = 1
+             AND date(completed_at) >= date(?)
+             AND date(completed_at) <= date(?)""",
+        (period_start, period_end),
+    ).fetchall()
+
+    # Find all completed spelling tests in this period
+    spelling_rows = conn.execute(
+        """SELECT student_name, score, total_words FROM spelling_tests
+           WHERE completed = 1
+             AND date(completed_at) >= date(?)
+             AND date(completed_at) <= date(?)""",
+        (period_start, period_end),
+    ).fetchall()
+
+    # Calculate earned per student
+    earned_map: dict[str, float] = {}
+    for row in math_rows:
+        name = row["student_name"]
+        earned_map[name] = earned_map.get(name, 0.0) + _calculate_allowance(
+            row["score"], row["total_questions"]
+        )
+    for row in spelling_rows:
+        name = row["student_name"]
+        earned_map[name] = earned_map.get(name, 0.0) + _calculate_allowance(
+            row["score"], row["total_words"]
+        )
+
+    bills: list[AllowanceBill] = []
+    for student_name, earned in sorted(earned_map.items()):
+        # Check if bill already exists for this student + period
+        existing = conn.execute(
+            """SELECT * FROM allowance_bills
+               WHERE student_name = ? AND period_start = ? AND period_end = ?""",
+            (student_name, period_start, period_end),
+        ).fetchone()
+
+        if existing:
+            bill_id = existing["id"]
+            # Update earned amount in case new tests were completed
+            total_due = round(earned + existing["adjustment"], 2)
+            conn.execute(
+                """UPDATE allowance_bills
+                   SET earned_amount = ?, total_due = ?
+                   WHERE id = ?""",
+                (round(earned, 2), total_due, bill_id),
+            )
+            paid = bool(existing["paid"])
+            paid_at = existing["paid_at"]
+            adjustment = existing["adjustment"]
+            created_at = existing["created_at"]
+        else:
+            cursor = conn.execute(
+                """INSERT INTO allowance_bills
+                   (student_name, period_start, period_end, earned_amount, adjustment, total_due)
+                   VALUES (?, ?, ?, ?, 0.0, ?)""",
+                (student_name, period_start, period_end, round(earned, 2), round(earned, 2)),
+            )
+            bill_id = cursor.lastrowid
+            paid = False
+            paid_at = None
+            adjustment = 0.0
+            created_at = datetime.now().isoformat()
+
+        # Fetch transactions for this bill
+        tx_rows = conn.execute(
+            "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
+            (bill_id,),
+        ).fetchall()
+        transactions = [
+            AllowanceTransaction(
+                id=tx["id"],
+                student_name=tx["student_name"],
+                bill_id=tx["bill_id"],
+                transaction_type=tx["transaction_type"],
+                amount=tx["amount"],
+                note=tx["note"],
+                created_at=tx["created_at"],
+            )
+            for tx in tx_rows
+        ]
+
+        bills.append(
+            AllowanceBill(
+                id=bill_id,
+                student_name=student_name,
+                period_start=period_start,
+                period_end=period_end,
+                earned_amount=round(earned, 2),
+                adjustment=adjustment,
+                total_due=round(earned + adjustment, 2),
+                paid=paid,
+                paid_at=paid_at,
+                created_at=created_at,
+                transactions=transactions,
+            )
+        )
+
+    return bills
+
+
+@app.get("/api/admin/bills", response_model=AllowanceBillSummary)
+async def get_bills(
+    student_name: str | None = None,
+    period_start: str | None = None,
+    period_end: str | None = None,
+    _admin: str = Depends(require_admin),
+):
+    """Get allowance bills. Auto-generates bills for the current period."""
+    if not period_start or not period_end:
+        period_start, period_end = _get_current_bill_period()
+
+    with get_db() as conn:
+        bills = _generate_bills_for_period(conn, period_start, period_end)
+
+    if student_name:
+        bills = [b for b in bills if student_name.lower() in b.student_name.lower()]
+
+    total_unpaid = round(sum(b.total_due for b in bills if not b.paid), 2)
+    total_paid = round(sum(b.total_due for b in bills if b.paid), 2)
+
+    return AllowanceBillSummary(
+        bills=bills,
+        total_unpaid=total_unpaid,
+        total_paid=total_paid,
+    )
+
+
+@app.get("/api/admin/bills/history", response_model=AllowanceBillSummary)
+async def get_bills_history(
+    _admin: str = Depends(require_admin),
+):
+    """Get all historical bills across all periods."""
+    with get_db() as conn:
+        # First generate current period bills
+        period_start, period_end = _get_current_bill_period()
+        _generate_bills_for_period(conn, period_start, period_end)
+
+        rows = conn.execute(
+            "SELECT * FROM allowance_bills ORDER BY period_start DESC, student_name"
+        ).fetchall()
+
+        bills: list[AllowanceBill] = []
+        for row in rows:
+            tx_rows = conn.execute(
+                "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
+                (row["id"],),
+            ).fetchall()
+            transactions = [
+                AllowanceTransaction(
+                    id=tx["id"],
+                    student_name=tx["student_name"],
+                    bill_id=tx["bill_id"],
+                    transaction_type=tx["transaction_type"],
+                    amount=tx["amount"],
+                    note=tx["note"],
+                    created_at=tx["created_at"],
+                )
+                for tx in tx_rows
+            ]
+            bills.append(
+                AllowanceBill(
+                    id=row["id"],
+                    student_name=row["student_name"],
+                    period_start=row["period_start"],
+                    period_end=row["period_end"],
+                    earned_amount=row["earned_amount"],
+                    adjustment=row["adjustment"],
+                    total_due=row["total_due"],
+                    paid=bool(row["paid"]),
+                    paid_at=row["paid_at"],
+                    created_at=row["created_at"],
+                    transactions=transactions,
+                )
+            )
+
+    total_unpaid = round(sum(b.total_due for b in bills if not b.paid), 2)
+    total_paid = round(sum(b.total_due for b in bills if b.paid), 2)
+
+    return AllowanceBillSummary(
+        bills=bills,
+        total_unpaid=total_unpaid,
+        total_paid=total_paid,
+    )
+
+
+@app.post("/api/admin/bills/{bill_id}/pay", response_model=AllowanceBill)
+async def mark_bill_paid(
+    bill_id: int,
+    _admin: str = Depends(require_admin),
+):
+    """Mark a bill as paid."""
+    with get_db() as conn:
+        bill = conn.execute(
+            "SELECT * FROM allowance_bills WHERE id = ?", (bill_id,)
+        ).fetchone()
+        if not bill:
+            raise HTTPException(status_code=404, detail="Bill not found")
+
+        if bill["paid"]:
+            raise HTTPException(status_code=400, detail="Bill already paid")
+
+        paid_at = datetime.now().isoformat()
+        conn.execute(
+            "UPDATE allowance_bills SET paid = 1, paid_at = ? WHERE id = ?",
+            (paid_at, bill_id),
+        )
+
+        # Record payment transaction
+        conn.execute(
+            """INSERT INTO allowance_transactions
+               (student_name, bill_id, transaction_type, amount, note)
+               VALUES (?, ?, 'payment', ?, 'Marked as paid')""",
+            (bill["student_name"], bill_id, bill["total_due"]),
+        )
+
+        # Re-fetch bill with transactions
+        tx_rows = conn.execute(
+            "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
+            (bill_id,),
+        ).fetchall()
+
+        return AllowanceBill(
+            id=bill_id,
+            student_name=bill["student_name"],
+            period_start=bill["period_start"],
+            period_end=bill["period_end"],
+            earned_amount=bill["earned_amount"],
+            adjustment=bill["adjustment"],
+            total_due=bill["total_due"],
+            paid=True,
+            paid_at=paid_at,
+            created_at=bill["created_at"],
+            transactions=[
+                AllowanceTransaction(
+                    id=tx["id"],
+                    student_name=tx["student_name"],
+                    bill_id=tx["bill_id"],
+                    transaction_type=tx["transaction_type"],
+                    amount=tx["amount"],
+                    note=tx["note"],
+                    created_at=tx["created_at"],
+                )
+                for tx in tx_rows
+            ],
+        )
+
+
+@app.post("/api/admin/bills/{bill_id}/unpay", response_model=AllowanceBill)
+async def mark_bill_unpaid(
+    bill_id: int,
+    _admin: str = Depends(require_admin),
+):
+    """Undo paid status on a bill."""
+    with get_db() as conn:
+        bill = conn.execute(
+            "SELECT * FROM allowance_bills WHERE id = ?", (bill_id,)
+        ).fetchone()
+        if not bill:
+            raise HTTPException(status_code=404, detail="Bill not found")
+
+        if not bill["paid"]:
+            raise HTTPException(status_code=400, detail="Bill is not paid")
+
+        conn.execute(
+            "UPDATE allowance_bills SET paid = 0, paid_at = NULL WHERE id = ?",
+            (bill_id,),
+        )
+
+        # Record undo transaction
+        conn.execute(
+            """INSERT INTO allowance_transactions
+               (student_name, bill_id, transaction_type, amount, note)
+               VALUES (?, ?, 'undo_payment', ?, 'Payment reversed')""",
+            (bill["student_name"], bill_id, -bill["total_due"]),
+        )
+
+        tx_rows = conn.execute(
+            "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
+            (bill_id,),
+        ).fetchall()
+
+        return AllowanceBill(
+            id=bill_id,
+            student_name=bill["student_name"],
+            period_start=bill["period_start"],
+            period_end=bill["period_end"],
+            earned_amount=bill["earned_amount"],
+            adjustment=bill["adjustment"],
+            total_due=bill["total_due"],
+            paid=False,
+            paid_at=None,
+            created_at=bill["created_at"],
+            transactions=[
+                AllowanceTransaction(
+                    id=tx["id"],
+                    student_name=tx["student_name"],
+                    bill_id=tx["bill_id"],
+                    transaction_type=tx["transaction_type"],
+                    amount=tx["amount"],
+                    note=tx["note"],
+                    created_at=tx["created_at"],
+                )
+                for tx in tx_rows
+            ],
+        )
+
+
+@app.post("/api/admin/bills/{bill_id}/adjust", response_model=AllowanceBill)
+async def adjust_bill(
+    bill_id: int,
+    data: AllowanceAdjustRequest,
+    _admin: str = Depends(require_admin),
+):
+    """Add or subtract an amount from a bill."""
+    with get_db() as conn:
+        bill = conn.execute(
+            "SELECT * FROM allowance_bills WHERE id = ?", (bill_id,)
+        ).fetchone()
+        if not bill:
+            raise HTTPException(status_code=404, detail="Bill not found")
+
+        new_adjustment = round(bill["adjustment"] + data.amount, 2)
+        new_total = round(bill["earned_amount"] + new_adjustment, 2)
+
+        if new_total < 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Adjustment would make total negative",
+            )
+
+        conn.execute(
+            "UPDATE allowance_bills SET adjustment = ?, total_due = ? WHERE id = ?",
+            (new_adjustment, new_total, bill_id),
+        )
+
+        tx_type = "add" if data.amount >= 0 else "subtract"
+        note = data.note or (
+            f"Added ${abs(data.amount):.2f}" if data.amount >= 0 else f"Subtracted ${abs(data.amount):.2f}"
+        )
+        conn.execute(
+            """INSERT INTO allowance_transactions
+               (student_name, bill_id, transaction_type, amount, note)
+               VALUES (?, ?, ?, ?, ?)""",
+            (bill["student_name"], bill_id, tx_type, data.amount, note),
+        )
+
+        tx_rows = conn.execute(
+            "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
+            (bill_id,),
+        ).fetchall()
+
+        return AllowanceBill(
+            id=bill_id,
+            student_name=bill["student_name"],
+            period_start=bill["period_start"],
+            period_end=bill["period_end"],
+            earned_amount=bill["earned_amount"],
+            adjustment=new_adjustment,
+            total_due=new_total,
+            paid=bool(bill["paid"]),
+            paid_at=bill["paid_at"],
+            created_at=bill["created_at"],
+            transactions=[
+                AllowanceTransaction(
+                    id=tx["id"],
+                    student_name=tx["student_name"],
+                    bill_id=tx["bill_id"],
+                    transaction_type=tx["transaction_type"],
+                    amount=tx["amount"],
+                    note=tx["note"],
+                    created_at=tx["created_at"],
+                )
+                for tx in tx_rows
+            ],
+        )
 
 
 # ---------------------------------------------------------------------------

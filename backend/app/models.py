@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, Literal
 
 
 class TestCreate(BaseModel):
@@ -165,3 +165,42 @@ class SpellingTestSummary(BaseModel):
     created_at: str
     completed_at: Optional[str] = None
     percentage: float = 0.0
+
+
+# ---------------------------------------------------------------------------
+# Allowance billing models
+# ---------------------------------------------------------------------------
+
+class AllowanceTransaction(BaseModel):
+    id: int
+    student_name: str
+    bill_id: Optional[int] = None
+    transaction_type: str  # "payment", "add", "subtract"
+    amount: float
+    note: Optional[str] = None
+    created_at: str
+
+
+class AllowanceBill(BaseModel):
+    id: int
+    student_name: str
+    period_start: str
+    period_end: str
+    earned_amount: float
+    adjustment: float
+    total_due: float
+    paid: bool
+    paid_at: Optional[str] = None
+    created_at: str
+    transactions: list[AllowanceTransaction] = []
+
+
+class AllowanceBillSummary(BaseModel):
+    bills: list[AllowanceBill] = []
+    total_unpaid: float = 0.0
+    total_paid: float = 0.0
+
+
+class AllowanceAdjustRequest(BaseModel):
+    amount: float = Field(..., description="Amount to add (positive) or subtract (negative)")
+    note: Optional[str] = None

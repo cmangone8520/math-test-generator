@@ -294,3 +294,102 @@ export async function retakeSpellingTest(testId: number): Promise<SpellingTest> 
 export function getSpellingTtsUrl(word: string): string {
   return `${API_URL}/api/spelling/tts/${encodeURIComponent(word)}`;
 }
+
+// ---------------------------------------------------------------------------
+// Allowance Billing API
+// ---------------------------------------------------------------------------
+
+export interface AllowanceTransaction {
+  id: number;
+  student_name: string;
+  bill_id: number | null;
+  transaction_type: string;
+  amount: number;
+  note: string | null;
+  created_at: string;
+}
+
+export interface AllowanceBill {
+  id: number;
+  student_name: string;
+  period_start: string;
+  period_end: string;
+  earned_amount: number;
+  adjustment: number;
+  total_due: number;
+  paid: boolean;
+  paid_at: string | null;
+  created_at: string;
+  transactions: AllowanceTransaction[];
+}
+
+export interface AllowanceBillSummary {
+  bills: AllowanceBill[];
+  total_unpaid: number;
+  total_paid: number;
+}
+
+export async function getBills(
+  token: string,
+  studentName?: string,
+  periodStart?: string,
+  periodEnd?: string,
+): Promise<AllowanceBillSummary> {
+  const params = new URLSearchParams();
+  if (studentName) params.set("student_name", studentName);
+  if (periodStart) params.set("period_start", periodStart);
+  if (periodEnd) params.set("period_end", periodEnd);
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  const res = await fetch(`${API_URL}/api/admin/bills${qs}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Failed to fetch bills");
+  return res.json();
+}
+
+export async function getBillsHistory(token: string): Promise<AllowanceBillSummary> {
+  const res = await fetch(`${API_URL}/api/admin/bills/history`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Failed to fetch bill history");
+  return res.json();
+}
+
+export async function markBillPaid(token: string, billId: number): Promise<AllowanceBill> {
+  const res = await fetch(`${API_URL}/api/admin/bills/${billId}/pay`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Failed to mark bill as paid");
+  return res.json();
+}
+
+export async function markBillUnpaid(token: string, billId: number): Promise<AllowanceBill> {
+  const res = await fetch(`${API_URL}/api/admin/bills/${billId}/unpay`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Failed to undo payment");
+  return res.json();
+}
+
+export async function adjustBill(
+  token: string,
+  billId: number,
+  amount: number,
+  note?: string,
+): Promise<AllowanceBill> {
+  const res = await fetch(`${API_URL}/api/admin/bills/${billId}/adjust`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ amount, note }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Adjustment failed" }));
+    throw new Error(err.detail || "Adjustment failed");
+  }
+  return res.json();
+}
