@@ -85,6 +85,15 @@ export default function TestResults({ test, onRetake, onHome }: TestResultsProps
                   </div>
                 </div>
                 <div className="text-right flex-shrink-0 ml-4">
+                  {/* Equation feedback for word problems */}
+                  {q.operation === "word_problem" && q.correct_equation && (
+                    <div className={`text-sm font-medium mb-1 ${q.equation_correct ? "text-green-600" : "text-red-600"}`}>
+                      Equation: {q.student_equation || "(not answered)"}
+                      {!q.equation_correct && (
+                        <span className="text-gray-500 ml-1">→ {q.correct_equation}</span>
+                      )}
+                    </div>
+                  )}
                   <div className={`font-bold ${q.is_correct ? "text-green-700" : "text-red-700"}`}>
                     Your answer: {q.student_answer}
                   </div>

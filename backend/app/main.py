@@ -1,4 +1,5 @@
 import asyncio
+import re as _re
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -72,10 +73,10 @@ async def create_test(test_data: TestCreate):
         questions = []
         for problem in problems:
             q_cursor = conn.execute(
-                """INSERT INTO questions (test_id, question_text, correct_answer, operation, difficulty)
-                   VALUES (?, ?, ?, ?, ?)""",
+                """INSERT INTO questions (test_id, question_text, correct_answer, operation, difficulty, correct_equation)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
                 (test_id, problem.question_text, problem.correct_answer,
-                 problem.operation, problem.difficulty),
+                 problem.operation, problem.difficulty, problem.correct_equation),
             )
             questions.append(QuestionResponse(
                 id=q_cursor.lastrowid,
@@ -83,6 +84,7 @@ async def create_test(test_data: TestCreate):
                 correct_answer=problem.correct_answer,
                 operation=problem.operation,
                 difficulty=problem.difficulty,
+                correct_equation=problem.correct_equation,
             ))
 
         return TestResponse(
@@ -97,6 +99,58 @@ async def create_test(test_data: TestCreate):
             created_at=datetime.now().isoformat(),
             questions=questions,
         )
+
+
+def _normalize_equation(eq: str) -> str:
+    """Normalize an equation string for comparison.
+
+    Strips whitespace, lowercases, and normalizes operator symbols so that
+    e.g. '3 * 4', '3 × 4', '3 x 4' all become '3*4'.
+    """
+    s = eq.strip().lower()
+    # Normalize multiplication symbols
+    s = s.replace("×", "*").replace("x", "*")
+    # Normalize division symbols
+    s = s.replace("÷", "/")
+    # Remove all whitespace
+    s = _re.sub(r"\s+", "", s)
+    return s
+
+
+def _evaluate_equation(eq: str) -> float | None:
+    """Safely evaluate a simple arithmetic equation string.
+
+    Only supports +, -, *, / with two operands.
+    Returns the numeric result or None if parsing fails.
+    """
+    normalized = _normalize_equation(eq)
+    # Match patterns like "3+5", "12*4", "10-3", "20/5"
+    m = _re.match(r"^(-?\d+(?:\.\d+)?)\s*([+\-*/])\s*(-?\d+(?:\.\d+)?)$", normalized)
+    if not m:
+        return None
+    a, op, b = float(m.group(1)), m.group(2), float(m.group(3))
+    if op == "+":
+        return a + b
+    elif op == "-":
+        return a - b
+    elif op == "*":
+        return a * b
+    elif op == "/" and b != 0:
+        return a / b
+    return None
+
+
+def _check_equation(student_equation: str, correct_equation: str) -> bool:
+    """Check if the student's equation is mathematically equivalent to the correct one.
+
+    Compares the evaluated result of both equations rather than string matching,
+    so '5 + 3' and '3 + 5' are both accepted for an addition problem.
+    """
+    student_val = _evaluate_equation(student_equation)
+    correct_val = _evaluate_equation(correct_equation)
+    if student_val is None or correct_val is None:
+        return False
+    return abs(student_val - correct_val) < 0.01
 
 
 @app.post("/api/tests/{test_id}/submit", response_model=TestResponse)
@@ -127,9 +181,25 @@ async def submit_test(test_id: int, submission: TestSubmit):
             if is_correct:
                 score += 1
 
+            # Check equation correctness for word problems
+            equation_correct = None
+            if answer.student_equation is not None and question["correct_equation"]:
+                equation_correct = _check_equation(
+                    answer.student_equation, question["correct_equation"]
+                )
+
             conn.execute(
-                "UPDATE questions SET student_answer = ?, is_correct = ? WHERE id = ?",
-                (answer.student_answer, 1 if is_correct else 0, answer.question_id),
+                """UPDATE questions
+                   SET student_answer = ?, is_correct = ?,
+                       student_equation = ?, equation_correct = ?
+                   WHERE id = ?""",
+                (
+                    answer.student_answer,
+                    1 if is_correct else 0,
+                    answer.student_equation,
+                    1 if equation_correct else (0 if equation_correct is not None else None),
+                    answer.question_id,
+                ),
             )
 
         completed_at = datetime.now().isoformat()
@@ -162,6 +232,9 @@ async def submit_test(test_id: int, submission: TestSubmit):
                     is_correct=bool(q["is_correct"]) if q["is_correct"] is not None else None,
                     operation=q["operation"],
                     difficulty=q["difficulty"],
+                    correct_equation=q["correct_equation"],
+                    student_equation=q["student_equation"],
+                    equation_correct=bool(q["equation_correct"]) if q["equation_correct"] is not None else None,
                 )
                 for q in questions
             ],
@@ -232,6 +305,9 @@ async def get_test(test_id: int):
                     is_correct=bool(q["is_correct"]) if q["is_correct"] is not None else None,
                     operation=q["operation"],
                     difficulty=q["difficulty"],
+                    correct_equation=q["correct_equation"],
+                    student_equation=q["student_equation"],
+                    equation_correct=bool(q["equation_correct"]) if q["equation_correct"] is not None else None,
                 )
                 for q in questions
             ],

@@ -10,6 +10,7 @@ interface TakeTestProps {
 
 export default function TakeTest({ test, onTestSubmitted, onCancel }: TakeTestProps) {
   const [answers, setAnswers] = useState<Record<number, string>>({});
+  const [equations, setEquations] = useState<Record<number, string>>({});
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -17,10 +18,22 @@ export default function TakeTest({ test, onTestSubmitted, onCancel }: TakeTestPr
   const question = test.questions[currentQuestion];
   const totalQuestions = test.questions.length;
   const answeredCount = Object.keys(answers).filter((k) => answers[Number(k)] !== "").length;
-  const allAnswered = answeredCount === totalQuestions;
+  // For word problems with equations, both equation and answer must be filled
+  const allAnswered = test.questions.every((q) => {
+    const hasAnswer = answers[q.id] !== undefined && answers[q.id] !== "";
+    if (q.operation === "word_problem" && q.correct_equation) {
+      const hasEquation = equations[q.id] !== undefined && equations[q.id] !== "";
+      return hasAnswer && hasEquation;
+    }
+    return hasAnswer;
+  });
 
   const handleAnswerChange = (questionId: number, value: string) => {
     setAnswers({ ...answers, [questionId]: value });
+  };
+
+  const handleEquationChange = (questionId: number, value: string) => {
+    setEquations({ ...equations, [questionId]: value });
   };
 
   const handleSubmit = async () => {
@@ -32,6 +45,9 @@ export default function TakeTest({ test, onTestSubmitted, onCancel }: TakeTestPr
       const formattedAnswers = test.questions.map((q) => ({
         question_id: q.id,
         student_answer: parseFloat(answers[q.id]),
+        ...(q.operation === "word_problem" && q.correct_equation && equations[q.id]
+          ? { student_equation: equations[q.id] }
+          : {}),
       }));
       const result = await submitTest(test.id, formattedAnswers);
       onTestSubmitted(result);
@@ -138,18 +154,49 @@ export default function TakeTest({ test, onTestSubmitted, onCancel }: TakeTestPr
               {question.question_text}
             </div>
 
+            {/* Equation input for word problems */}
+            {question.operation === "word_problem" && question.correct_equation && (
+              <div className="mb-6">
+                <label className="block text-sm font-medium text-teal-700 text-center mb-2">
+                  Write the equation:
+                </label>
+                <div className="flex justify-center">
+                  <input
+                    type="text"
+                    value={equations[question.id] ?? ""}
+                    onChange={(e) => handleEquationChange(question.id, e.target.value)}
+                    className="w-64 text-center text-xl font-bold px-4 py-3 border-2 border-teal-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition-colors bg-teal-50"
+                    placeholder="e.g. 3 + 5"
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        // Move focus to the answer input
+                        const answerInput = document.getElementById("answer-input");
+                        if (answerInput) answerInput.focus();
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Answer input */}
             <div className="flex justify-center">
               {question.operation === "algebra" && (
                 <span className="text-2xl font-bold text-gray-500 mr-2 self-center">x =</span>
               )}
+              {question.operation === "word_problem" && question.correct_equation && (
+                <span className="text-sm font-medium text-gray-500 mr-2 self-center">Answer =</span>
+              )}
               <input
+                id="answer-input"
                 type="number"
                 step="any"
                 value={answers[question.id] ?? ""}
                 onChange={(e) => handleAnswerChange(question.id, e.target.value)}
                 className="w-48 text-center text-2xl font-bold px-4 py-3 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
                 placeholder="?"
-                autoFocus
+                autoFocus={!(question.operation === "word_problem" && question.correct_equation)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     if (currentQuestion < totalQuestions - 1) {
