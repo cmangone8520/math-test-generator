@@ -195,3 +195,101 @@ export async function getStudentAllowance(studentName: string): Promise<StudentA
   if (!res.ok) throw new Error("Failed to fetch student allowance");
   return res.json();
 }
+
+// ---------------------------------------------------------------------------
+// Spelling API
+// ---------------------------------------------------------------------------
+
+export interface SpellingWord {
+  id: number;
+  word: string;
+  hint: string | null;
+  difficulty: string;
+  student_answer: string | null;
+  is_correct: boolean | null;
+}
+
+export interface SpellingTest {
+  id: number;
+  student_name: string;
+  age: number;
+  grade_level: number;
+  num_words: number;
+  score: number;
+  total_words: number;
+  completed: boolean;
+  created_at: string;
+  completed_at: string | null;
+  words: SpellingWord[];
+}
+
+export interface SpellingTestSummary {
+  id: number;
+  student_name: string;
+  age: number;
+  grade_level: number;
+  num_words: number;
+  score: number;
+  total_words: number;
+  completed: boolean;
+  created_at: string;
+  completed_at: string | null;
+  percentage: number;
+}
+
+export interface CreateSpellingTestRequest {
+  student_name: string;
+  age: number;
+  grade_level: number;
+  num_words: number;
+}
+
+export interface SpellingAnswerSubmit {
+  word_id: number;
+  student_answer: string;
+}
+
+export async function createSpellingTest(data: CreateSpellingTestRequest): Promise<SpellingTest> {
+  const res = await fetch(`${API_URL}/api/spelling/tests`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error("Failed to create spelling test");
+  return res.json();
+}
+
+export async function submitSpellingTest(testId: number, answers: SpellingAnswerSubmit[]): Promise<SpellingTest> {
+  const res = await fetch(`${API_URL}/api/spelling/tests/${testId}/submit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ answers }),
+  });
+  if (!res.ok) throw new Error("Failed to submit spelling test");
+  return res.json();
+}
+
+export async function getSpellingTests(studentName?: string): Promise<SpellingTestSummary[]> {
+  const params = studentName ? `?student_name=${encodeURIComponent(studentName)}` : "";
+  const res = await fetch(`${API_URL}/api/spelling/tests${params}`);
+  if (!res.ok) throw new Error("Failed to fetch spelling tests");
+  return res.json();
+}
+
+export async function getSpellingTest(testId: number): Promise<SpellingTest> {
+  const res = await fetch(`${API_URL}/api/spelling/tests/${testId}`);
+  if (!res.ok) throw new Error("Failed to fetch spelling test");
+  return res.json();
+}
+
+export async function retakeSpellingTest(testId: number): Promise<SpellingTest> {
+  const res = await fetch(`${API_URL}/api/spelling/tests/${testId}/retake`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error("Failed to retake spelling test");
+  return res.json();
+}
+
+export function getSpellingTtsUrl(word: string): string {
+  return `${API_URL}/api/spelling/tts/${encodeURIComponent(word)}`;
+}

@@ -3,19 +3,26 @@ import CreateTest from "./components/CreateTest";
 import TakeTest from "./components/TakeTest";
 import TestResults from "./components/TestResults";
 import TestHistory from "./components/TestHistory";
+import CreateSpellingTest from "./components/CreateSpellingTest";
+import TakeSpellingTest from "./components/TakeSpellingTest";
+import SpellingResults from "./components/SpellingResults";
+import SpellingHistory from "./components/SpellingHistory";
 import AdminLogin from "./components/AdminLogin";
 import AllowanceDashboard from "./components/AllowanceDashboard";
 import AllowanceWidget from "./components/AllowanceWidget";
-import { retakeTest, adminVerify, type Test } from "./api";
-import { Calculator, Plus, History, Shield, DollarSign } from "lucide-react";
+import { retakeTest, retakeSpellingTest, adminVerify, type Test, type SpellingTest } from "./api";
+import { Calculator, Plus, History, Shield, DollarSign, BookOpen } from "lucide-react";
 
-type View = "home" | "create" | "test" | "results" | "history" | "admin-login" | "allowance";
+type View = "home" | "create" | "test" | "results" | "history" | "spelling-create" | "spelling-test" | "spelling-results" | "spelling-history" | "admin-login" | "allowance";
 
 function App() {
   const [view, setView] = useState<View>("home");
   const [currentTest, setCurrentTest] = useState<Test | null>(null);
   const [completedTest, setCompletedTest] = useState<Test | null>(null);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const [currentSpellingTest, setCurrentSpellingTest] = useState<SpellingTest | null>(null);
+  const [completedSpellingTest, setCompletedSpellingTest] = useState<SpellingTest | null>(null);
+  const [spellingHistoryRefresh, setSpellingHistoryRefresh] = useState(0);
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminUsername, setAdminUsername] = useState<string | null>(null);
   const [allowanceName, setAllowanceName] = useState("");
@@ -86,10 +93,45 @@ function App() {
     setView("test");
   };
 
+  // Spelling handlers
+  const handleSpellingTestCreated = (test: SpellingTest) => {
+    setCurrentSpellingTest(test);
+    setView("spelling-test");
+  };
+
+  const handleSpellingTestSubmitted = (result: SpellingTest) => {
+    setCompletedSpellingTest(result);
+    setSpellingHistoryRefresh((prev) => prev + 1);
+    setView("spelling-results");
+  };
+
+  const handleSpellingRetake = useCallback(async () => {
+    if (!completedSpellingTest) return;
+    try {
+      const newTest = await retakeSpellingTest(completedSpellingTest.id);
+      setCurrentSpellingTest(newTest);
+      setView("spelling-test");
+    } catch {
+      console.error("Failed to retake spelling test");
+    }
+  }, [completedSpellingTest]);
+
+  const handleViewSpellingTestFromHistory = (test: SpellingTest) => {
+    setCompletedSpellingTest(test);
+    setView("spelling-results");
+  };
+
+  const handleRetakeSpellingFromHistory = (test: SpellingTest) => {
+    setCurrentSpellingTest(test);
+    setView("spelling-test");
+  };
+
   const goHome = () => {
     setView("home");
     setCurrentTest(null);
     setCompletedTest(null);
+    setCurrentSpellingTest(null);
+    setCompletedSpellingTest(null);
   };
 
   return (
@@ -120,7 +162,14 @@ function App() {
                 className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
               >
                 <Plus size={16} />
-                New Test
+                Math
+              </button>
+              <button
+                onClick={() => setView("spelling-create")}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-amber-600 bg-amber-50 rounded-lg hover:bg-amber-100 transition-colors"
+              >
+                <BookOpen size={16} />
+                Spelling
               </button>
               <button
                 onClick={() => {
@@ -130,7 +179,17 @@ function App() {
                 className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-violet-600 bg-violet-50 rounded-lg hover:bg-violet-100 transition-colors"
               >
                 <History size={16} />
-                History
+                Math History
+              </button>
+              <button
+                onClick={() => {
+                  setSpellingHistoryRefresh((prev) => prev + 1);
+                  setView("spelling-history");
+                }}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-orange-600 bg-orange-50 rounded-lg hover:bg-orange-100 transition-colors"
+              >
+                <History size={16} />
+                Spelling History
               </button>
               <button
                 onClick={() => {
@@ -140,7 +199,7 @@ function App() {
                     setView("admin-login");
                   }
                 }}
-                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-amber-600 bg-amber-50 rounded-lg hover:bg-amber-100 transition-colors"
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-600 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors"
               >
                 <Shield size={16} />
                 Admin
@@ -164,13 +223,20 @@ function App() {
               Generate age-appropriate math tests, track progress, and improve
               skills over time.
             </p>
-            <div className="flex gap-4 justify-center">
+            <div className="flex gap-4 justify-center flex-wrap">
               <button
                 onClick={() => setView("create")}
                 className="flex items-center gap-2 px-8 py-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl font-semibold hover:from-blue-700 hover:to-indigo-700 transition-all shadow-lg hover:shadow-xl text-lg"
               >
-                <Plus size={22} />
-                Start a New Test
+                <Calculator size={22} />
+                Math Test
+              </button>
+              <button
+                onClick={() => setView("spelling-create")}
+                className="flex items-center gap-2 px-8 py-4 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-xl font-semibold hover:from-amber-600 hover:to-orange-600 transition-all shadow-lg hover:shadow-xl text-lg"
+              >
+                <BookOpen size={22} />
+                Spelling Test
               </button>
               <button
                 onClick={() => {
@@ -298,6 +364,34 @@ function App() {
           <AdminLogin
             onAuthenticated={handleAdminAuthenticated}
             onCancel={goHome}
+          />
+        )}
+
+        {view === "spelling-create" && (
+          <CreateSpellingTest onTestCreated={handleSpellingTestCreated} />
+        )}
+
+        {view === "spelling-test" && currentSpellingTest && (
+          <TakeSpellingTest
+            test={currentSpellingTest}
+            onTestSubmitted={handleSpellingTestSubmitted}
+            onCancel={goHome}
+          />
+        )}
+
+        {view === "spelling-results" && completedSpellingTest && (
+          <SpellingResults
+            test={completedSpellingTest}
+            onRetake={handleSpellingRetake}
+            onHome={goHome}
+          />
+        )}
+
+        {view === "spelling-history" && (
+          <SpellingHistory
+            onViewTest={handleViewSpellingTestFromHistory}
+            onRetakeTest={handleRetakeSpellingFromHistory}
+            refreshKey={spellingHistoryRefresh}
           />
         )}
 

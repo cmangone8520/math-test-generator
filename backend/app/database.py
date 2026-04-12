@@ -80,4 +80,28 @@ def init_db():
                 password_hash TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS spelling_tests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_name TEXT NOT NULL,
+                age INTEGER NOT NULL,
+                grade_level INTEGER NOT NULL,
+                num_words INTEGER NOT NULL,
+                score INTEGER DEFAULT 0,
+                total_words INTEGER DEFAULT 0,
+                completed INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                completed_at TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS spelling_words (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                test_id INTEGER NOT NULL,
+                word TEXT NOT NULL,
+                hint TEXT,
+                difficulty TEXT NOT NULL,
+                student_answer TEXT,
+                is_correct INTEGER,
+                FOREIGN KEY (test_id) REFERENCES spelling_tests(id) ON DELETE CASCADE
+            );
         """)

@@ -107,3 +107,60 @@ class AllowanceSummary(BaseModel):
     total_allowance: float
     total_tests: int
     students: list[StudentAllowance] = []
+
+
+# ---------------------------------------------------------------------------
+# Spelling models
+# ---------------------------------------------------------------------------
+
+class SpellingTestCreate(BaseModel):
+    student_name: str = Field(..., min_length=1, max_length=100)
+    age: int = Field(..., ge=4, le=18)
+    grade_level: int = Field(..., ge=1, le=12)
+    num_words: int = Field(default=10, ge=5, le=30)
+
+
+class SpellingAnswerSubmit(BaseModel):
+    word_id: int
+    student_answer: str
+
+
+class SpellingTestSubmit(BaseModel):
+    answers: list[SpellingAnswerSubmit]
+
+
+class SpellingWordResponse(BaseModel):
+    id: int
+    word: str
+    hint: Optional[str] = None
+    difficulty: str
+    student_answer: Optional[str] = None
+    is_correct: Optional[bool] = None
+
+
+class SpellingTestResponse(BaseModel):
+    id: int
+    student_name: str
+    age: int
+    grade_level: int
+    num_words: int
+    score: int
+    total_words: int
+    completed: bool
+    created_at: str
+    completed_at: Optional[str] = None
+    words: list[SpellingWordResponse] = []
+
+
+class SpellingTestSummary(BaseModel):
+    id: int
+    student_name: str
+    age: int
+    grade_level: int
+    num_words: int
+    score: int
+    total_words: int
+    completed: bool
+    created_at: str
+    completed_at: Optional[str] = None
+    percentage: float = 0.0

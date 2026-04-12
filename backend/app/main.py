@@ -3,6 +3,7 @@ import re as _re
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from datetime import datetime
 
 from app.database import get_db, init_db
@@ -12,6 +13,12 @@ from app.models import (
     AllowanceSummary,
     AllowanceTestDetail,
     QuestionResponse,
+    SpellingAnswerSubmit,
+    SpellingTestCreate,
+    SpellingTestResponse,
+    SpellingTestSubmit,
+    SpellingTestSummary,
+    SpellingWordResponse,
     StudentAllowance,
     TestCreate,
     TestResponse,
@@ -20,6 +27,8 @@ from app.models import (
     TokenResponse,
 )
 from app.math_generator import generate_problems
+from app.spelling_generator import generate_spelling_list
+from app.openai_client import generate_tts_audio
 from app.auth import (
     create_access_token,
     hash_password,
@@ -540,4 +549,253 @@ async def get_student_allowance(student_name: str):
         total_allowance=round(student_total, 2),
         average_percentage=avg_pct,
         tests=test_details,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Spelling endpoints
+# ---------------------------------------------------------------------------
+
+@app.post("/api/spelling/tests", response_model=SpellingTestResponse)
+async def create_spelling_test(data: SpellingTestCreate):
+    """Create a new spelling test with generated words."""
+    words = await asyncio.to_thread(
+        generate_spelling_list,
+        grade_level=data.grade_level,
+        num_words=data.num_words,
+    )
+
+    with get_db() as conn:
+        cursor = conn.execute(
+            """INSERT INTO spelling_tests (student_name, age, grade_level, num_words, total_words)
+               VALUES (?, ?, ?, ?, ?)""",
+            (data.student_name, data.age, data.grade_level, data.num_words, data.num_words),
+        )
+        test_id = cursor.lastrowid
+
+        word_responses: list[SpellingWordResponse] = []
+        for w in words:
+            w_cursor = conn.execute(
+                """INSERT INTO spelling_words (test_id, word, hint, difficulty)
+                   VALUES (?, ?, ?, ?)""",
+                (test_id, w.word, w.hint, w.difficulty),
+            )
+            word_responses.append(SpellingWordResponse(
+                id=w_cursor.lastrowid,
+                word=w.word,
+                hint=w.hint,
+                difficulty=w.difficulty,
+            ))
+
+        return SpellingTestResponse(
+            id=test_id,
+            student_name=data.student_name,
+            age=data.age,
+            grade_level=data.grade_level,
+            num_words=data.num_words,
+            score=0,
+            total_words=data.num_words,
+            completed=False,
+            created_at=datetime.now().isoformat(),
+            words=word_responses,
+        )
+
+
+@app.post("/api/spelling/tests/{test_id}/submit", response_model=SpellingTestResponse)
+async def submit_spelling_test(test_id: int, submission: SpellingTestSubmit):
+    """Submit answers for a spelling test and get results."""
+    with get_db() as conn:
+        test_row = conn.execute(
+            "SELECT * FROM spelling_tests WHERE id = ?", (test_id,)
+        ).fetchone()
+        if not test_row:
+            raise HTTPException(status_code=404, detail="Spelling test not found")
+
+        if test_row["completed"]:
+            raise HTTPException(status_code=400, detail="Test already completed")
+
+        score = 0
+        for answer in submission.answers:
+            word_row = conn.execute(
+                "SELECT * FROM spelling_words WHERE id = ? AND test_id = ?",
+                (answer.word_id, test_id),
+            ).fetchone()
+
+            if not word_row:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Word {answer.word_id} not found in this test",
+                )
+
+            is_correct = answer.student_answer.strip().lower() == word_row["word"].strip().lower()
+            if is_correct:
+                score += 1
+
+            conn.execute(
+                """UPDATE spelling_words
+                   SET student_answer = ?, is_correct = ?
+                   WHERE id = ?""",
+                (answer.student_answer.strip(), 1 if is_correct else 0, answer.word_id),
+            )
+
+        completed_at = datetime.now().isoformat()
+        conn.execute(
+            "UPDATE spelling_tests SET score = ?, completed = 1, completed_at = ? WHERE id = ?",
+            (score, completed_at, test_id),
+        )
+
+        words = conn.execute(
+            "SELECT * FROM spelling_words WHERE test_id = ? ORDER BY id", (test_id,)
+        ).fetchall()
+
+        return SpellingTestResponse(
+            id=test_id,
+            student_name=test_row["student_name"],
+            age=test_row["age"],
+            grade_level=test_row["grade_level"],
+            num_words=test_row["num_words"],
+            score=score,
+            total_words=test_row["total_words"],
+            completed=True,
+            created_at=test_row["created_at"],
+            completed_at=completed_at,
+            words=[
+                SpellingWordResponse(
+                    id=w["id"],
+                    word=w["word"],
+                    hint=w["hint"],
+                    difficulty=w["difficulty"],
+                    student_answer=w["student_answer"],
+                    is_correct=bool(w["is_correct"]) if w["is_correct"] is not None else None,
+                )
+                for w in words
+            ],
+        )
+
+
+@app.get("/api/spelling/tests", response_model=list[SpellingTestSummary])
+async def list_spelling_tests(student_name: str | None = None):
+    """List all spelling tests, optionally filtered by student name."""
+    with get_db() as conn:
+        if student_name:
+            rows = conn.execute(
+                "SELECT * FROM spelling_tests WHERE student_name LIKE ? ORDER BY created_at DESC",
+                (f"%{student_name}%",),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM spelling_tests ORDER BY created_at DESC"
+            ).fetchall()
+
+        return [
+            SpellingTestSummary(
+                id=row["id"],
+                student_name=row["student_name"],
+                age=row["age"],
+                grade_level=row["grade_level"],
+                num_words=row["num_words"],
+                score=row["score"],
+                total_words=row["total_words"],
+                completed=bool(row["completed"]),
+                created_at=row["created_at"],
+                completed_at=row["completed_at"],
+                percentage=round((row["score"] / row["total_words"] * 100), 1)
+                if row["total_words"] > 0
+                else 0.0,
+            )
+            for row in rows
+        ]
+
+
+@app.get("/api/spelling/tests/{test_id}", response_model=SpellingTestResponse)
+async def get_spelling_test(test_id: int):
+    """Get a specific spelling test with all words and answers."""
+    with get_db() as conn:
+        test_row = conn.execute(
+            "SELECT * FROM spelling_tests WHERE id = ?", (test_id,)
+        ).fetchone()
+        if not test_row:
+            raise HTTPException(status_code=404, detail="Spelling test not found")
+
+        words = conn.execute(
+            "SELECT * FROM spelling_words WHERE test_id = ? ORDER BY id", (test_id,)
+        ).fetchall()
+
+        return SpellingTestResponse(
+            id=test_row["id"],
+            student_name=test_row["student_name"],
+            age=test_row["age"],
+            grade_level=test_row["grade_level"],
+            num_words=test_row["num_words"],
+            score=test_row["score"],
+            total_words=test_row["total_words"],
+            completed=bool(test_row["completed"]),
+            created_at=test_row["created_at"],
+            completed_at=test_row["completed_at"],
+            words=[
+                SpellingWordResponse(
+                    id=w["id"],
+                    word=w["word"],
+                    hint=w["hint"],
+                    difficulty=w["difficulty"],
+                    student_answer=w["student_answer"],
+                    is_correct=bool(w["is_correct"]) if w["is_correct"] is not None else None,
+                )
+                for w in words
+            ],
+        )
+
+
+@app.post("/api/spelling/tests/{test_id}/retake", response_model=SpellingTestResponse)
+async def retake_spelling_test(test_id: int):
+    """Create a new spelling test with the same parameters as a previous test."""
+    with get_db() as conn:
+        test_row = conn.execute(
+            "SELECT * FROM spelling_tests WHERE id = ?", (test_id,)
+        ).fetchone()
+        if not test_row:
+            raise HTTPException(status_code=404, detail="Spelling test not found")
+
+    new_test = SpellingTestCreate(
+        student_name=test_row["student_name"],
+        age=test_row["age"],
+        grade_level=test_row["grade_level"],
+        num_words=test_row["num_words"],
+    )
+    return await create_spelling_test(new_test)
+
+
+@app.delete("/api/spelling/tests/{test_id}")
+async def delete_spelling_test(test_id: int):
+    """Delete a spelling test and all its words."""
+    with get_db() as conn:
+        test_row = conn.execute(
+            "SELECT * FROM spelling_tests WHERE id = ?", (test_id,)
+        ).fetchone()
+        if not test_row:
+            raise HTTPException(status_code=404, detail="Spelling test not found")
+
+        conn.execute("DELETE FROM spelling_words WHERE test_id = ?", (test_id,))
+        conn.execute("DELETE FROM spelling_tests WHERE id = ?", (test_id,))
+
+        return {"message": "Spelling test deleted successfully"}
+
+
+@app.get("/api/spelling/tts/{word}")
+async def get_tts_audio(word: str):
+    """Generate text-to-speech audio for a spelling word.
+
+    Returns MP3 audio bytes using OpenAI TTS.
+    Falls back to a 404 if the API key is not configured.
+    """
+    audio_bytes = await asyncio.to_thread(generate_tts_audio, word)
+    if audio_bytes is None:
+        raise HTTPException(
+            status_code=404,
+            detail="TTS audio not available. Ensure OPENAI_API_KEY is set.",
+        )
+    return Response(
+        content=audio_bytes,
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
     )
