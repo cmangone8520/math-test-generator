@@ -49,6 +49,7 @@ export default function TakeTest({ test, onTestSubmitted, onCancel }: TakeTestPr
       case "multiplication": return "bg-purple-100 text-purple-700";
       case "division": return "bg-blue-100 text-blue-700";
       case "algebra": return "bg-pink-100 text-pink-700";
+      case "word_problem": return "bg-teal-100 text-teal-700";
       default: return "bg-gray-100 text-gray-700";
     }
   };
@@ -117,7 +118,7 @@ export default function TakeTest({ test, onTestSubmitted, onCancel }: TakeTestPr
                 Question {currentQuestion + 1} of {totalQuestions}
               </span>
               <span className={`text-xs font-semibold px-3 py-1 rounded-full ${getOperationColor(question.operation)}`}>
-                {question.operation}
+                {question.operation === "word_problem" ? "word problem" : question.operation}
               </span>
             </div>
 
@@ -126,7 +127,14 @@ export default function TakeTest({ test, onTestSubmitted, onCancel }: TakeTestPr
                 Solve for x:
               </div>
             )}
-            <div className="text-4xl font-bold text-gray-800 text-center mb-8 py-4">
+            {question.operation === "word_problem" && (
+              <div className="text-sm font-medium text-teal-600 text-center mb-2">
+                Read carefully:
+              </div>
+            )}
+            <div className={`font-bold text-gray-800 text-center mb-8 py-4 ${
+              question.operation === "word_problem" ? "text-lg leading-relaxed" : "text-4xl"
+            }`}>
               {question.question_text}
             </div>
 

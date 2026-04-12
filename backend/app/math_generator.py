@@ -1,6 +1,11 @@
+import logging
 import random
 from dataclasses import dataclass
 from enum import Enum
+
+from app.openai_client import generate_word_problem
+
+logger = logging.getLogger(__name__)
 
 
 class AlgebraType(Enum):
@@ -37,13 +42,13 @@ def generate_problems(age: int, grade_level: int, num_questions: int) -> list[Ma
 def _get_operations_for_grade(grade_level: int) -> list[str]:
     """Determine which operations are appropriate for the grade level."""
     if grade_level <= 2:
-        return ["addition", "subtraction"]
+        return ["addition", "subtraction", "word_problem"]
     elif grade_level <= 4:
-        return ["addition", "subtraction", "multiplication"]
+        return ["addition", "subtraction", "multiplication", "word_problem"]
     elif grade_level <= 6:
-        return ["addition", "subtraction", "multiplication", "division", "algebra"]
+        return ["addition", "subtraction", "multiplication", "division", "algebra", "word_problem"]
     else:
-        return ["addition", "subtraction", "multiplication", "division", "algebra"]
+        return ["addition", "subtraction", "multiplication", "division", "algebra", "word_problem"]
 
 
 def _get_difficulty_for_grade(grade_level: int) -> list[str]:
@@ -136,6 +141,10 @@ def _create_problem(operation: str, grade_level: int, difficulty: str) -> MathPr
         problem = _create_algebra_problem(grade_level, difficulty)
         return problem
 
+    elif operation == "word_problem":
+        problem = _create_word_problem(grade_level, difficulty)
+        return problem
+
     else:
         raise ValueError(f"Unknown operation: {operation}")
 
@@ -143,6 +152,173 @@ def _create_problem(operation: str, grade_level: int, difficulty: str) -> MathPr
         question_text=question,
         correct_answer=float(answer),
         operation=operation,
+        difficulty=difficulty,
+    )
+
+
+_WORD_PROBLEM_TEMPLATES: dict[str, list[dict[str, str]]] = {
+    "addition": [
+        {
+            "template": "{name} has {a} {item}. {name2} gives {name} {b} more {item}. How many {item} does {name} have now?",
+            "items": "apples,books,stickers,marbles,coins,candies,pencils,crayons,toys,flowers",
+        },
+        {
+            "template": "There are {a} {animal} in a field. {b} more {animal} join them. How many {animal} are there in total?",
+            "items": "sheep,cows,horses,chickens,ducks,rabbits,birds,dogs,cats,butterflies",
+        },
+        {
+            "template": "{name} read {a} pages on Monday and {b} pages on Tuesday. How many pages did {name} read in total?",
+            "items": "",
+        },
+        {
+            "template": "A store sold {a} {item} in the morning and {b} {item} in the afternoon. How many {item} were sold in total?",
+            "items": "shirts,hats,shoes,bags,jackets,scarves,toys,games,books,cups",
+        },
+    ],
+    "subtraction": [
+        {
+            "template": "{name} has {a} {item}. {name} gives {b} {item} to {name2}. How many {item} does {name} have left?",
+            "items": "apples,books,stickers,marbles,coins,candies,pencils,crayons,toys,flowers",
+        },
+        {
+            "template": "There are {a} {animal} in a barn. {b} {animal} walk away. How many {animal} are left in the barn?",
+            "items": "sheep,cows,horses,chickens,ducks,rabbits,cats,dogs,pigs,goats",
+        },
+        {
+            "template": "{name} had {a} points in a game. {name} lost {b} points. How many points does {name} have now?",
+            "items": "",
+        },
+        {
+            "template": "A parking lot has {a} cars. {b} cars drive away. How many cars are still in the parking lot?",
+            "items": "",
+        },
+    ],
+    "multiplication": [
+        {
+            "template": "{name} has {a} bags of {item}. Each bag has {b} {item}. How many {item} does {name} have in total?",
+            "items": "apples,oranges,cookies,candies,marbles,stickers,coins,beads,buttons,grapes",
+        },
+        {
+            "template": "There are {a} rows of chairs. Each row has {b} chairs. How many chairs are there in total?",
+            "items": "",
+        },
+        {
+            "template": "{name} earns ${b} per hour. If {name} works for {a} hours, how much money does {name} earn?",
+            "items": "",
+        },
+        {
+            "template": "A box holds {b} {item}. If there are {a} boxes, how many {item} are there altogether?",
+            "items": "pencils,crayons,markers,erasers,clips,balls,blocks,cards,stamps,coins",
+        },
+    ],
+    "division": [
+        {
+            "template": "{name} has {a} {item} to share equally among {b} friends. How many {item} does each friend get?",
+            "items": "cookies,candies,stickers,marbles,cards,toys,apples,oranges,cupcakes,prizes",
+        },
+        {
+            "template": "There are {a} students that need to be split into {b} equal groups. How many students are in each group?",
+            "items": "",
+        },
+        {
+            "template": "{name} drove {a} miles over {b} days, driving the same distance each day. How many miles did {name} drive each day?",
+            "items": "",
+        },
+        {
+            "template": "A factory produced {a} {item} and packed them into boxes of {b}. How many boxes were needed?",
+            "items": "widgets,parts,bottles,cans,packages,units,items,products,pieces,components",
+        },
+    ],
+}
+
+_NAMES = ["Emma", "Liam", "Olivia", "Noah", "Ava", "James", "Sophia", "Lucas", "Mia", "Ethan"]
+
+
+def _create_word_problem(grade_level: int, difficulty: str) -> MathProblem:
+    """Create a word problem appropriate for the grade level.
+
+    Tries OpenAI first for creative, varied problems. Falls back to
+    built-in templates if the API key is not configured or the call fails.
+    """
+    # Pick an underlying operation based on grade
+    if grade_level <= 2:
+        underlying_ops = ["addition", "subtraction"]
+    elif grade_level <= 4:
+        underlying_ops = ["addition", "subtraction", "multiplication"]
+    else:
+        underlying_ops = ["addition", "subtraction", "multiplication", "division"]
+
+    underlying_op = random.choice(underlying_ops)
+
+    # --- Try OpenAI first ---
+    ai_result = generate_word_problem(grade_level, difficulty, underlying_op)
+    if ai_result is not None:
+        logger.info("Using OpenAI-generated word problem")
+        return MathProblem(
+            question_text=ai_result["question"],
+            correct_answer=float(ai_result["answer"]),
+            operation="word_problem",
+            difficulty=difficulty,
+        )
+
+    # --- Fallback: template-based generation ---
+    logger.info("Falling back to template-based word problem")
+    min_val, max_val = _get_number_range(grade_level, difficulty)
+
+    if underlying_op == "addition":
+        a = random.randint(min_val, max_val)
+        b = random.randint(min_val, max_val)
+        answer = a + b
+
+    elif underlying_op == "subtraction":
+        a = random.randint(min_val, max_val)
+        b = random.randint(min_val, a)
+        answer = a - b
+
+    elif underlying_op == "multiplication":
+        if difficulty == "easy":
+            a = random.randint(2, 8)
+            b = random.randint(2, 8)
+        elif difficulty == "medium":
+            a = random.randint(2, 10)
+            b = random.randint(2, 12)
+        else:
+            a = random.randint(2, 15)
+            b = random.randint(2, 15)
+        answer = a * b
+
+    else:  # division
+        if difficulty == "easy" or difficulty == "medium":
+            b = random.randint(2, 8)
+            answer = random.randint(2, max(max_val // b, 8))
+        else:
+            b = random.randint(2, 12)
+            answer = random.randint(2, 20)
+        a = b * answer
+
+    # Pick a template and fill it in
+    templates = _WORD_PROBLEM_TEMPLATES[underlying_op]
+    template_info = random.choice(templates)
+    template = template_info["template"]
+
+    name = random.choice(_NAMES)
+    name2 = random.choice([n for n in _NAMES if n != name])
+
+    item = ""
+    if template_info["items"]:
+        item = random.choice(template_info["items"].split(","))
+
+    animal = ""
+    if "{animal}" in template:
+        animals = "sheep,cows,horses,chickens,ducks,rabbits,birds,dogs,cats,butterflies"
+        animal = random.choice(animals.split(","))
+
+    question = template.format(name=name, name2=name2, a=a, b=b, item=item, animal=animal)
+
+    return MathProblem(
+        question_text=question,
+        correct_answer=float(answer),
+        operation="word_problem",
         difficulty=difficulty,
     )
 

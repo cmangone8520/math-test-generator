@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
@@ -31,7 +33,10 @@ async def healthz():
 @app.post("/api/tests", response_model=TestResponse)
 async def create_test(test_data: TestCreate):
     """Create a new math test with generated problems."""
-    problems = generate_problems(
+    # Run in a thread to avoid blocking the event loop when OpenAI
+    # calls are made for word problem generation.
+    problems = await asyncio.to_thread(
+        generate_problems,
         age=test_data.age,
         grade_level=test_data.grade_level,
         num_questions=test_data.num_questions,
