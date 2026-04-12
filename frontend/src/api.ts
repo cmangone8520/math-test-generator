@@ -158,6 +158,7 @@ export async function adminVerify(token: string): Promise<{ authenticated: boole
 
 export interface AllowanceTestDetail {
   test_id: number;
+  test_type: string;  // "math" or "spelling"
   score: number;
   total_questions: number;
   percentage: number;

@@ -86,6 +86,7 @@ class TokenResponse(BaseModel):
 
 class AllowanceTestDetail(BaseModel):
     test_id: int
+    test_type: str = "math"  # "math" or "spelling"
     score: int
     total_questions: int
     percentage: float

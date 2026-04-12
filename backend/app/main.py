@@ -429,45 +429,66 @@ async def get_allowance(
 ):
     """Get allowance summary for all students (or a specific student)."""
     with get_db() as conn:
+        # Fetch math tests
         if student_name:
-            rows = conn.execute(
+            math_rows = conn.execute(
                 """SELECT * FROM tests
                    WHERE completed = 1 AND student_name LIKE ?
                    ORDER BY student_name, created_at DESC""",
                 (f"%{student_name}%",),
             ).fetchall()
+            spelling_rows = conn.execute(
+                """SELECT * FROM spelling_tests
+                   WHERE completed = 1 AND student_name LIKE ?
+                   ORDER BY student_name, created_at DESC""",
+                (f"%{student_name}%",),
+            ).fetchall()
         else:
-            rows = conn.execute(
+            math_rows = conn.execute(
                 """SELECT * FROM tests
                    WHERE completed = 1
                    ORDER BY student_name, created_at DESC"""
             ).fetchall()
+            spelling_rows = conn.execute(
+                """SELECT * FROM spelling_tests
+                   WHERE completed = 1
+                   ORDER BY student_name, created_at DESC"""
+            ).fetchall()
+
+    # Build unified list of (row, test_type, total_field)
+    all_tests: list[tuple] = []
+    for row in math_rows:
+        all_tests.append((row, "math", "total_questions"))
+    for row in spelling_rows:
+        all_tests.append((row, "spelling", "total_words"))
 
     # Group by student
-    students_map: dict[str, list] = {}
-    for row in rows:
-        name = row["student_name"]
-        students_map.setdefault(name, []).append(row)
+    students_map: dict[str, list[tuple]] = {}
+    for item in all_tests:
+        name = item[0]["student_name"]
+        students_map.setdefault(name, []).append(item)
 
     students: list[StudentAllowance] = []
     grand_total_allowance = 0.0
     grand_total_tests = 0
 
-    for name, test_rows in sorted(students_map.items()):
+    for name, test_items in sorted(students_map.items()):
         test_details: list[AllowanceTestDetail] = []
         student_total = 0.0
         total_pct = 0.0
 
-        for t in test_rows:
-            pct = round(t["score"] / t["total_questions"] * 100, 1) if t["total_questions"] > 0 else 0.0
-            allowance = _calculate_allowance(t["score"], t["total_questions"])
+        for t, test_type, total_field in test_items:
+            total_q = t[total_field]
+            pct = round(t["score"] / total_q * 100, 1) if total_q > 0 else 0.0
+            allowance = _calculate_allowance(t["score"], total_q)
             student_total += allowance
             total_pct += pct
             test_details.append(
                 AllowanceTestDetail(
                     test_id=t["id"],
+                    test_type=test_type,
                     score=t["score"],
-                    total_questions=t["total_questions"],
+                    total_questions=total_q,
                     percentage=pct,
                     allowance=allowance,
                     grade_level=t["grade_level"],
@@ -476,18 +497,21 @@ async def get_allowance(
                 )
             )
 
-        avg_pct = round(total_pct / len(test_rows), 1) if test_rows else 0.0
+        # Sort test details by created_at descending
+        test_details.sort(key=lambda d: d.created_at, reverse=True)
+
+        avg_pct = round(total_pct / len(test_items), 1) if test_items else 0.0
         students.append(
             StudentAllowance(
                 student_name=name,
-                total_tests=len(test_rows),
+                total_tests=len(test_items),
                 total_allowance=round(student_total, 2),
                 average_percentage=avg_pct,
                 tests=test_details,
             )
         )
         grand_total_allowance += student_total
-        grand_total_tests += len(test_rows)
+        grand_total_tests += len(test_items)
 
     return AllowanceSummary(
         total_allowance=round(grand_total_allowance, 2),
@@ -504,14 +528,27 @@ async def get_allowance(
 async def get_student_allowance(student_name: str):
     """Get allowance summary for a specific student. Public endpoint."""
     with get_db() as conn:
-        rows = conn.execute(
+        math_rows = conn.execute(
             """SELECT * FROM tests
                WHERE completed = 1 AND student_name = ?
                ORDER BY created_at DESC""",
             (student_name,),
         ).fetchall()
+        spelling_rows = conn.execute(
+            """SELECT * FROM spelling_tests
+               WHERE completed = 1 AND student_name = ?
+               ORDER BY created_at DESC""",
+            (student_name,),
+        ).fetchall()
 
-    if not rows:
+    # Build unified list
+    all_tests: list[tuple] = []
+    for row in math_rows:
+        all_tests.append((row, "math", "total_questions"))
+    for row in spelling_rows:
+        all_tests.append((row, "spelling", "total_words"))
+
+    if not all_tests:
         return StudentAllowance(
             student_name=student_name,
             total_tests=0,
@@ -524,16 +561,18 @@ async def get_student_allowance(student_name: str):
     student_total = 0.0
     total_pct = 0.0
 
-    for t in rows:
-        pct = round(t["score"] / t["total_questions"] * 100, 1) if t["total_questions"] > 0 else 0.0
-        allowance = _calculate_allowance(t["score"], t["total_questions"])
+    for t, test_type, total_field in all_tests:
+        total_q = t[total_field]
+        pct = round(t["score"] / total_q * 100, 1) if total_q > 0 else 0.0
+        allowance = _calculate_allowance(t["score"], total_q)
         student_total += allowance
         total_pct += pct
         test_details.append(
             AllowanceTestDetail(
                 test_id=t["id"],
+                test_type=test_type,
                 score=t["score"],
-                total_questions=t["total_questions"],
+                total_questions=total_q,
                 percentage=pct,
                 allowance=allowance,
                 grade_level=t["grade_level"],
@@ -542,10 +581,13 @@ async def get_student_allowance(student_name: str):
             )
         )
 
-    avg_pct = round(total_pct / len(rows), 1) if rows else 0.0
+    # Sort by created_at descending
+    test_details.sort(key=lambda d: d.created_at, reverse=True)
+
+    avg_pct = round(total_pct / len(all_tests), 1) if all_tests else 0.0
     return StudentAllowance(
         student_name=student_name,
-        total_tests=len(rows),
+        total_tests=len(all_tests),
         total_allowance=round(student_total, 2),
         average_percentage=avg_pct,
         tests=test_details,

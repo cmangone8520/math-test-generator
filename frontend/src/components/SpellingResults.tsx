@@ -1,5 +1,6 @@
 import { type SpellingTest } from "../api";
 import { Trophy, CheckCircle, XCircle, RotateCcw, Home } from "lucide-react";
+import AllowanceWidget from "./AllowanceWidget";
 
 interface SpellingResultsProps {
   test: SpellingTest;
@@ -56,6 +57,11 @@ export default function SpellingResults({ test, onRetake, onHome }: SpellingResu
             {test.score} / {test.total_words} correct {getGradeEmoji()}
           </div>
           <p className="text-white/80 mt-2 text-lg">{getGradeMessage()}</p>
+        </div>
+
+        {/* Allowance widget */}
+        <div className="px-8 pt-6">
+          <AllowanceWidget studentName={test.student_name} />
         </div>
 
         {/* Words review */}
