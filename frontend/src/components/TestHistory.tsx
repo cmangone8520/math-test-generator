@@ -1,3 +1,11 @@
+/**
+ * Math test history list with search, expand, retake, and delete.
+ *
+ * Fetches all past math tests (optionally filtered by student name).
+ * Each row is expandable to show per-question details.  Actions:
+ * View Results, Retake (generates new problems at same level), Delete.
+ */
+
 import { useState, useEffect } from "react";
 import { getTests, getTest, retakeTest, deleteTest, type TestSummary, type Test } from "../api";
 import { History, RotateCcw, Eye, Trash2, Search, ChevronDown, ChevronUp } from "lucide-react";

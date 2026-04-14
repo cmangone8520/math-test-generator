@@ -1,3 +1,11 @@
+/**
+ * Form to create a new math test.
+ *
+ * Collects student name, age, grade level, and number of questions,
+ * then calls the backend to generate grade-appropriate problems.
+ * On success, passes the created test to the parent via `onTestCreated`.
+ */
+
 import { useState } from "react";
 import { createTest, type Test, type CreateTestRequest } from "../api";
 import { BookOpen, GraduationCap, User, Hash } from "lucide-react";

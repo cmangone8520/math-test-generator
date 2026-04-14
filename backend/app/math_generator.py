@@ -1,3 +1,12 @@
+"""Math problem generation engine.
+
+Generates grade-appropriate math problems across six operation types:
+arithmetic (addition, subtraction, multiplication, division), algebra,
+and word problems.  Algebra complexity scales from one-step equations
+(grades 5-6) to distributive and variable-both-sides problems (grades 9-12).
+Word problems use OpenAI for creative variety with a template fallback.
+"""
+
 import logging
 import random
 from dataclasses import dataclass
@@ -9,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class AlgebraType(Enum):
+    """Supported algebra equation patterns, ordered by difficulty."""
     ONE_STEP_ADD = "one_step_add"        # x + a = b
     ONE_STEP_MULT = "one_step_mult"      # ax = b
     TWO_STEP = "two_step"                # ax + b = c
@@ -18,11 +28,12 @@ class AlgebraType(Enum):
 
 @dataclass
 class MathProblem:
+    """A single generated math problem with its correct answer metadata."""
     question_text: str
     correct_answer: float
-    operation: str
-    difficulty: str
-    correct_equation: str | None = None
+    operation: str       # e.g. "addition", "algebra", "word_problem"
+    difficulty: str      # "easy", "medium", or "hard"
+    correct_equation: str | None = None  # Only set for word problems
 
 
 def generate_problems(age: int, grade_level: int, num_questions: int) -> list[MathProblem]:
@@ -157,6 +168,9 @@ def _create_problem(operation: str, grade_level: int, difficulty: str) -> MathPr
     )
 
 
+# Built-in word problem templates keyed by arithmetic operation.
+# Each template has placeholder tokens ({a}, {b}, {name}, {item}, etc.)
+# that are filled in at runtime with random values and names.
 _WORD_PROBLEM_TEMPLATES: dict[str, list[dict[str, str]]] = {
     "addition": [
         {
@@ -232,6 +246,7 @@ _WORD_PROBLEM_TEMPLATES: dict[str, list[dict[str, str]]] = {
     ],
 }
 
+# Pool of character names used in template-based word problems.
 _NAMES = ["Emma", "Liam", "Olivia", "Noah", "Ava", "James", "Sophia", "Lucas", "Mia", "Ethan"]
 
 

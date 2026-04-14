@@ -1,3 +1,15 @@
+/**
+ * Weekly allowance billing management (admin-only).
+ *
+ * Shows auto-generated bills for each Monday–Sunday period, one per
+ * student.  Supports:
+ * - Pay / Undo pay with full audit trail
+ * - Add / Subtract adjustments with optional notes
+ * - Period navigation (previous/next week)
+ * - "All History" toggle to view every bill ever created
+ * - Expandable transaction history per bill
+ */
+
 import { useState, useEffect } from "react";
 import {
   getBills,

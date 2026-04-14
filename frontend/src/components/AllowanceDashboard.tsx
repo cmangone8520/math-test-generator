@@ -1,3 +1,15 @@
+/**
+ * Admin-only allowance dashboard.
+ *
+ * Two tabs:
+ * - **Allowance Overview** — grand total, per-student summaries with
+ *   expandable per-test breakdowns showing Math / Spelling badges.
+ * - **Weekly Bills** — delegates to {@link AllowanceBilling} for bill
+ *   management (pay, undo, adjust, transaction history).
+ *
+ * Requires a valid admin JWT token passed as a prop.
+ */
+
 import { useState, useEffect } from "react";
 import { getAllowance, type AllowanceSummary, type StudentAllowance } from "../api";
 import { DollarSign, Search, ChevronDown, ChevronUp, LogOut, TrendingUp, Receipt } from "lucide-react";
