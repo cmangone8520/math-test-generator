@@ -1,8 +1,20 @@
+"""Pydantic request/response models for all API endpoints.
+
+Each model defines the JSON shape that the frontend sends (request models)
+or receives (response models).  Pydantic validates incoming data
+automatically via FastAPI's dependency injection.
+"""
+
 from pydantic import BaseModel, Field
 from typing import Optional, Literal
 
 
+# ---------------------------------------------------------------------------
+# Math test models
+# ---------------------------------------------------------------------------
+
 class TestCreate(BaseModel):
+    """Request body for creating a new math test."""
     student_name: str = Field(..., min_length=1, max_length=100)
     age: int = Field(..., ge=4, le=18)
     grade_level: int = Field(..., ge=1, le=12)
@@ -10,16 +22,19 @@ class TestCreate(BaseModel):
 
 
 class AnswerSubmit(BaseModel):
+    """A single answer within a test submission."""
     question_id: int
     student_answer: float
-    student_equation: Optional[str] = None
+    student_equation: Optional[str] = None  # Only for word problems
 
 
 class TestSubmit(BaseModel):
+    """Request body for submitting all answers to a math test."""
     answers: list[AnswerSubmit]
 
 
 class QuestionResponse(BaseModel):
+    """Detailed question data returned in test responses."""
     id: int
     question_text: str
     correct_answer: float
@@ -33,6 +48,7 @@ class QuestionResponse(BaseModel):
 
 
 class TestResponse(BaseModel):
+    """Full test data including all questions — returned after create/submit/get."""
     id: int
     student_name: str
     age: int
@@ -47,6 +63,7 @@ class TestResponse(BaseModel):
 
 
 class TestSummary(BaseModel):
+    """Lightweight test summary for list views (no questions included)."""
     id: int
     student_name: str
     age: int
@@ -65,16 +82,19 @@ class TestSummary(BaseModel):
 # ---------------------------------------------------------------------------
 
 class AdminSetup(BaseModel):
+    """Request body for first-time admin account creation."""
     username: str = Field(..., min_length=3, max_length=50)
     password: str = Field(..., min_length=6, max_length=128)
 
 
 class AdminLogin(BaseModel):
+    """Request body for admin login."""
     username: str
     password: str
 
 
 class TokenResponse(BaseModel):
+    """JWT token response returned after successful login or setup."""
     access_token: str
     token_type: str = "bearer"
     username: str
@@ -85,6 +105,7 @@ class TokenResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 class AllowanceTestDetail(BaseModel):
+    """Per-test allowance breakdown within a student summary."""
     test_id: int
     test_type: str = "math"  # "math" or "spelling"
     score: int
@@ -97,6 +118,7 @@ class AllowanceTestDetail(BaseModel):
 
 
 class StudentAllowance(BaseModel):
+    """Allowance summary for a single student across all test types."""
     student_name: str
     total_tests: int
     total_allowance: float
@@ -105,6 +127,7 @@ class StudentAllowance(BaseModel):
 
 
 class AllowanceSummary(BaseModel):
+    """Aggregate allowance data for all students (admin view)."""
     total_allowance: float
     total_tests: int
     students: list[StudentAllowance] = []
@@ -115,6 +138,7 @@ class AllowanceSummary(BaseModel):
 # ---------------------------------------------------------------------------
 
 class SpellingTestCreate(BaseModel):
+    """Request body for creating a new spelling test."""
     student_name: str = Field(..., min_length=1, max_length=100)
     age: int = Field(..., ge=4, le=18)
     grade_level: int = Field(..., ge=1, le=12)
@@ -122,15 +146,18 @@ class SpellingTestCreate(BaseModel):
 
 
 class SpellingAnswerSubmit(BaseModel):
+    """A single spelling answer within a test submission."""
     word_id: int
     student_answer: str
 
 
 class SpellingTestSubmit(BaseModel):
+    """Request body for submitting all answers to a spelling test."""
     answers: list[SpellingAnswerSubmit]
 
 
 class SpellingWordResponse(BaseModel):
+    """Detailed word data returned in spelling test responses."""
     id: int
     word: str
     hint: Optional[str] = None
@@ -140,6 +167,7 @@ class SpellingWordResponse(BaseModel):
 
 
 class SpellingTestResponse(BaseModel):
+    """Full spelling test data including all words."""
     id: int
     student_name: str
     age: int
@@ -154,6 +182,7 @@ class SpellingTestResponse(BaseModel):
 
 
 class SpellingTestSummary(BaseModel):
+    """Lightweight spelling test summary for list views."""
     id: int
     student_name: str
     age: int
@@ -172,6 +201,7 @@ class SpellingTestSummary(BaseModel):
 # ---------------------------------------------------------------------------
 
 class AllowanceTransaction(BaseModel):
+    """An audit-trail entry for a payment, undo, or adjustment action."""
     id: int
     student_name: str
     bill_id: Optional[int] = None
@@ -182,6 +212,7 @@ class AllowanceTransaction(BaseModel):
 
 
 class AllowanceBill(BaseModel):
+    """Weekly allowance bill for a single student."""
     id: int
     student_name: str
     period_start: str
@@ -196,11 +227,13 @@ class AllowanceBill(BaseModel):
 
 
 class AllowanceBillSummary(BaseModel):
+    """Container for a list of bills with aggregate totals."""
     bills: list[AllowanceBill] = []
     total_unpaid: float = 0.0
     total_paid: float = 0.0
 
 
 class AllowanceAdjustRequest(BaseModel):
+    """Request body for adding or subtracting from a bill amount."""
     amount: float = Field(..., description="Amount to add (positive) or subtract (negative)")
     note: Optional[str] = None

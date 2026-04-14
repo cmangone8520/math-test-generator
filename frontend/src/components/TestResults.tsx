@@ -1,3 +1,11 @@
+/**
+ * Graded math test results view.
+ *
+ * Shows the overall score with a color-coded header, an AllowanceWidget
+ * for the student, and a per-question review with correct/incorrect
+ * feedback (including equation feedback for word problems).
+ */
+
 import { type Test } from "../api";
 import { Trophy, CheckCircle, XCircle, RotateCcw, Home } from "lucide-react";
 import AllowanceWidget from "./AllowanceWidget";

@@ -1,3 +1,11 @@
+/**
+ * Form to create a new spelling test.
+ *
+ * Collects student name, age, grade level, and number of words,
+ * then calls the backend to generate grade-appropriate spelling words.
+ * On success, passes the created test to the parent via `onTestCreated`.
+ */
+
 import { useState } from "react";
 import { createSpellingTest, type SpellingTest, type CreateSpellingTestRequest } from "../api";
 import { BookOpen, GraduationCap, User, Hash } from "lucide-react";

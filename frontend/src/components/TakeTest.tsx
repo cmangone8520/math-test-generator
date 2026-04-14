@@ -1,3 +1,11 @@
+/**
+ * Interactive math test-taking interface.
+ *
+ * Displays one question at a time with navigation dots, a progress bar,
+ * and operation-specific UI (algebra "x =" prefix, word-problem equation
+ * input).  On submit, answers are sent to the backend for grading.
+ */
+
 import { useState } from "react";
 import { submitTest, type Test } from "../api";
 import { ClipboardCheck, ArrowRight, ArrowLeft, Send } from "lucide-react";

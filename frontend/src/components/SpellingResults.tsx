@@ -1,3 +1,11 @@
+/**
+ * Graded spelling test results view.
+ *
+ * Shows the overall score with a color-coded header, an AllowanceWidget
+ * for the student, and a per-word review with correct/incorrect feedback
+ * including the correct spelling for missed words.
+ */
+
 import { type SpellingTest } from "../api";
 import { Trophy, CheckCircle, XCircle, RotateCcw, Home } from "lucide-react";
 import AllowanceWidget from "./AllowanceWidget";

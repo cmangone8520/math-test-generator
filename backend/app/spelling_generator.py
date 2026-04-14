@@ -1,4 +1,10 @@
-"""Spelling word generator with OpenAI integration and template fallback."""
+"""Spelling word generator with OpenAI integration and template fallback.
+
+Generates grade-appropriate spelling word lists.  When an OpenAI API key
+is configured, words are dynamically generated via gpt-4o-mini for variety.
+Otherwise, a curated set of template words (grades 1-6) is used.
+Grades 7-12 reuse the grade 6 word pool.
+"""
 
 import random
 from dataclasses import dataclass
@@ -8,9 +14,10 @@ from app.openai_client import generate_spelling_words
 
 @dataclass
 class SpellingWord:
+    """A single spelling word with its hint and difficulty level."""
     word: str
     hint: str
-    difficulty: str
+    difficulty: str  # "easy", "medium", or "hard"
 
 
 # ---------------------------------------------------------------------------
@@ -125,7 +132,8 @@ _GRADE_WORDS: dict[int, list[dict[str, str]]] = {
     ],
 }
 
-# Grades 7-12 reuse grade 6 words as a base with some additions
+# Grades 7-12 reuse grade 6 words since the template pool is limited.
+# When OpenAI is configured, dynamically generated words are used instead.
 for _grade in range(7, 13):
     _GRADE_WORDS[_grade] = _GRADE_WORDS[6]
 
