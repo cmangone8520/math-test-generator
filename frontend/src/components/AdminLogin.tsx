@@ -1,3 +1,11 @@
+/**
+ * Admin login / first-time setup form.
+ *
+ * On mount, checks whether an admin account exists.  If not, shows the
+ * account creation flow ("setup" mode); otherwise, shows the login form.
+ * After successful auth, passes the JWT token and username to the parent.
+ */
+
 import { useState, useEffect } from "react";
 import { adminStatus, adminSetup, adminLogin } from "../api";
 import { Shield, LogIn, UserPlus } from "lucide-react";

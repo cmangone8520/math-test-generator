@@ -1,3 +1,12 @@
+/**
+ * Student-facing allowance summary widget (public, no auth required).
+ *
+ * Shows total allowance earned across all math + spelling tests,
+ * the last-test earnings, test count, and average percentage.
+ * Expandable to reveal a per-test breakdown with Math/Spelling badges.
+ * Renders nothing if the student has no completed tests.
+ */
+
 import { useState, useEffect } from "react";
 import { getStudentAllowance, type StudentAllowance } from "../api";
 import { DollarSign, TrendingUp, ChevronDown, ChevronUp } from "lucide-react";

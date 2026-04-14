@@ -1,3 +1,18 @@
+"""Main FastAPI application — all API route handlers and business logic.
+
+This module defines every HTTP endpoint for the Math Test Generator:
+
+- **Math tests**: create, submit, list, get, retake, delete
+- **Spelling tests**: create, submit, list, get, retake, delete, TTS audio
+- **Admin auth**: setup, login, verify
+- **Allowance**: admin summary, student-facing widget
+- **Billing**: weekly bill generation, pay/unpay, adjustments, history
+
+All database access goes through :func:`app.database.get_db` (context manager).
+OpenAI calls are dispatched via :func:`asyncio.to_thread` to avoid blocking
+the FastAPI event loop.
+"""
+
 import asyncio
 import re as _re
 
@@ -42,7 +57,8 @@ from app.auth import (
 
 app = FastAPI(title="Math Test Generator API")
 
-# Disable CORS. Do not remove this for full-stack development.
+# Allow all origins so the frontend (on a different port) can reach the API.
+# Do not remove this for full-stack development.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # Allows all origins
@@ -54,6 +70,7 @@ app.add_middleware(
 
 @app.on_event("startup")
 def on_startup():
+    """Initialize the database schema on application startup."""
     init_db()
 
 
@@ -359,7 +376,7 @@ async def delete_test(test_id: int):
 
 
 # ---------------------------------------------------------------------------
-# Admin auth endpoints
+# Admin authentication endpoints
 # ---------------------------------------------------------------------------
 
 @app.get("/api/admin/status")
@@ -530,7 +547,12 @@ async def get_allowance(
 
 @app.get("/api/student/allowance/{student_name}", response_model=StudentAllowance)
 async def get_student_allowance(student_name: str):
-    """Get allowance summary for a specific student. Public endpoint."""
+    """Get allowance summary for a specific student.
+
+    This is a public endpoint (no admin JWT required) so that the
+    student-facing AllowanceWidget can fetch data without authentication.
+    Combines math and spelling test scores into a single total.
+    """
     with get_db() as conn:
         math_rows = conn.execute(
             """SELECT * FROM tests

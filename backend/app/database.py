@@ -1,11 +1,30 @@
+"""Database connection management and schema initialization.
+
+Provides SQLite connection helpers and automatic schema creation for all
+tables used by the Math Test Generator application. Uses WAL journal mode
+for better concurrent read performance and enables foreign key enforcement.
+
+The database file location defaults to ``backend/math_tests.db`` but can
+be overridden with the ``DATABASE_PATH`` environment variable.
+"""
+
 import sqlite3
 import os
 from contextlib import contextmanager
 
+# Resolve the database file path.  Defaults to ``math_tests.db`` in the
+# project's ``backend/`` directory; override via DATABASE_PATH env var.
 DB_PATH = os.environ.get("DATABASE_PATH", os.path.join(os.path.dirname(__file__), "..", "math_tests.db"))
 
 
 def get_connection() -> sqlite3.Connection:
+    """Open a new SQLite connection with recommended pragmas.
+
+    Configures:
+    - ``row_factory = sqlite3.Row`` so query results support dict-style access.
+    - WAL journal mode for improved read concurrency.
+    - Foreign key enforcement (disabled by default in SQLite).
+    """
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -15,6 +34,16 @@ def get_connection() -> sqlite3.Connection:
 
 @contextmanager
 def get_db():
+    """Context manager that yields a database connection.
+
+    Automatically commits on success, rolls back on exception, and
+    always closes the connection when the block exits.
+
+    Usage::
+
+        with get_db() as conn:
+            conn.execute("INSERT INTO ...")
+    """
     conn = get_connection()
     try:
         yield conn
@@ -27,7 +56,14 @@ def get_db():
 
 
 def init_db():
+    """Create all application tables if they do not already exist.
+
+    Called once at application startup (via FastAPI's ``on_event("startup")``).
+    Also runs safe migrations (ALTER TABLE) to add columns that were
+    introduced in later versions without dropping existing data.
+    """
     with get_db() as conn:
+        # ---- Core math test tables ----
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS tests (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

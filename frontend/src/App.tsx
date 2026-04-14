@@ -1,3 +1,11 @@
+/**
+ * Root application component.
+ *
+ * Manages top-level navigation state and renders the appropriate view
+ * (home, math test flow, spelling test flow, admin dashboard, etc.).
+ * Admin JWT tokens are persisted in localStorage and verified on mount.
+ */
+
 import { useState, useCallback, useEffect } from "react";
 import CreateTest from "./components/CreateTest";
 import TakeTest from "./components/TakeTest";
@@ -13,6 +21,7 @@ import AllowanceWidget from "./components/AllowanceWidget";
 import { retakeTest, retakeSpellingTest, adminVerify, type Test, type SpellingTest } from "./api";
 import { Calculator, Plus, History, Shield, DollarSign, BookOpen } from "lucide-react";
 
+/** All possible top-level views in the single-page app. */
 type View = "home" | "create" | "test" | "results" | "history" | "spelling-create" | "spelling-test" | "spelling-results" | "spelling-history" | "admin-login" | "allowance";
 
 function App() {

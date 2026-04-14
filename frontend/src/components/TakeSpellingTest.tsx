@@ -1,3 +1,11 @@
+/**
+ * Interactive spelling test-taking interface.
+ *
+ * Displays one word at a time with a "Play Word" button that streams
+ * OpenAI TTS audio, an optional hint toggle, and a text input for the
+ * student's spelling attempt.  Disables browser spellcheck / autocorrect.
+ */
+
 import { useState, useRef, useCallback } from "react";
 import { submitSpellingTest, getSpellingTtsUrl, type SpellingTest } from "../api";
 import { ClipboardCheck, ArrowRight, ArrowLeft, Send, Volume2, Lightbulb } from "lucide-react";

@@ -1,3 +1,11 @@
+/**
+ * Spelling test history list with search, expand, retake, and delete.
+ *
+ * Fetches all past spelling tests (optionally filtered by student name).
+ * Each row is expandable to show per-word details with correct/incorrect
+ * feedback.  Actions: View Results, Retake, Delete.
+ */
+
 import { useState, useEffect } from "react";
 import { getSpellingTests, getSpellingTest, retakeSpellingTest, deleteSpellingTest, type SpellingTestSummary, type SpellingTest } from "../api";
 import { History, RotateCcw, Eye, Trash2, Search, ChevronDown, ChevronUp } from "lucide-react";
