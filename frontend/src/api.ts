@@ -291,6 +291,13 @@ export async function retakeSpellingTest(testId: number): Promise<SpellingTest> 
   return res.json();
 }
 
+export async function deleteSpellingTest(testId: number): Promise<void> {
+  const res = await fetch(`${API_URL}/api/spelling/tests/${testId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error("Failed to delete spelling test");
+}
+
 export function getSpellingTtsUrl(word: string): string {
   return `${API_URL}/api/spelling/tts/${encodeURIComponent(word)}`;
 }
