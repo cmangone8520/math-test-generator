@@ -130,7 +130,7 @@ Make sure you have the following installed:
   ```bash
   curl -sSL https://install.python-poetry.org | python3 -
   ```
-- **Node.js 18+** and **npm** — [Download](https://nodejs.org/)
+- **Node.js 20.19+ (20.x) or 22.12+** and **npm** — [Download](https://nodejs.org/)
 
 ## Getting Started
 
