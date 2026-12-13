@@ -119,7 +119,7 @@ The application follows a standard three-tier architecture:
 | Database   | SQLite (WAL mode)                       |
 | Icons      | Lucide React                            |
 | AI (opt.)  | OpenAI gpt-4o-mini (word problems, spelling words, TTS audio) |
-| Auth       | bcrypt (password hashing), python-jose (JWT tokens) |
+| Auth       | bcrypt (password hashing), PyJWT (JWT tokens) |
 
 ## Prerequisites
 
