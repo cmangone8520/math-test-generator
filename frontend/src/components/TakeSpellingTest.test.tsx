@@ -45,7 +45,7 @@ describe("Given a student taking a spelling test", () => {
     render(<TakeSpellingTest test={test} onTestSubmitted={submitted} onCancel={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Play Word" }));
     const audio = MockAudio.latest;
-    expect(new URL(audio.url).pathname).toBe("/api/spelling/tts/apple");
+    expect(new URL(audio.url).pathname).toBe("/api/spelling/words/20/tts");
     expect(audio.load).toHaveBeenCalledOnce();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Loading..." }).disabled).toBe(true);
 

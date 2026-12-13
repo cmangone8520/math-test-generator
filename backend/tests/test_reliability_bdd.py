@@ -188,8 +188,18 @@ def tts_provider(monkeypatch, state):
 
 @when("the student requests pronunciations")
 def request_tts(client, state):
-    state["available"] = client.get("/api/spelling/tts/apple")
-    state["unavailable"] = client.get("/api/spelling/tts/pear")
+    with database.get_db() as conn:
+        test_id = conn.execute(
+            "INSERT INTO spelling_tests (student_name, age, grade_level, num_words) VALUES ('Ada', 10, 5, 2)"
+        ).lastrowid
+        apple, pear = (
+            conn.execute(
+                "INSERT INTO spelling_words (test_id, word, difficulty) VALUES (?, ?, 'easy')", (test_id, word)
+            ).lastrowid
+            for word in ("apple", "pear")
+        )
+    state["available"] = client.get(f"/api/spelling/words/{apple}/tts")
+    state["unavailable"] = client.get(f"/api/spelling/words/{pear}/tts")
 
 
 @then("available audio is served as cacheable MP3 and unavailable audio returns 404")
@@ -197,6 +207,6 @@ def verify_audio(state):
     assert state["available"].status_code == 200
     assert state["available"].content == b"ID3\x00fake-mp3"
     assert state["available"].headers["content-type"] == "audio/mpeg"
-    assert state["available"].headers["cache-control"] == "public, max-age=86400"
+    assert state["available"].headers["cache-control"] == "private, max-age=86400"
     assert state["unavailable"].status_code == 404
     assert [call.kwargs["input"] for call in state["speech"].call_args_list] == ["apple", "pear"]
