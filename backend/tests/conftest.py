@@ -13,18 +13,27 @@ class FixedDateTime(datetime):
         return cls(2026, 4, 15, 12, tzinfo=tz)
 
 
+TEST_SETUP_CODE = "test-setup-code"
+
+
 @pytest.fixture(autouse=True)
 def isolate_services(monkeypatch, tmp_path):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "test.db"))
-    monkeypatch.setattr(auth, "SECRET_KEY", "test-only-signing-key")
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-signing-key-0123456789abcdef")
+    monkeypatch.setattr(auth, "_setup_code", TEST_SETUP_CODE)
     monkeypatch.setattr(openai_client, "_get_client", lambda: None)
     monkeypatch.setattr(openai_client, "TTS_CACHE_DIR", str(tmp_path / "tts"))
     monkeypatch.setattr(main, "datetime", FixedDateTime)
+    auth.get_secret_key.cache_clear()
+    yield
+    auth.get_secret_key.cache_clear()
 
 
 @pytest.fixture
 def client():
-    with TestClient(main.app, raise_server_exceptions=False) as client:
+    with TestClient(
+        main.app, base_url="http://localhost:8000", raise_server_exceptions=False
+    ) as client:
         yield client
 
 
@@ -41,7 +50,11 @@ def state():
 
 @pytest.fixture
 def credentials():
-    return {"username": "operator", "password": "test-only-password"}
+    return {
+        "username": "operator",
+        "password": "test-only-password",
+        "setup_code": TEST_SETUP_CODE,
+    }
 
 
 @pytest.fixture

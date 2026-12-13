@@ -47,9 +47,9 @@ def legacy_database():
 
 @when("the application starts twice")
 def restart_application(state):
-    with TestClient(main.app) as first:
+    with TestClient(main.app, base_url="http://localhost:8000") as first:
         assert first.get("/healthz").status_code == 200
-    with TestClient(main.app) as second:
+    with TestClient(main.app, base_url="http://localhost:8000") as second:
         state["response"] = second.get(f"{MATH}/1")
 
 

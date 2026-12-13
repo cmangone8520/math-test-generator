@@ -57,7 +57,7 @@ def unauthorized_headers(token, admin_headers, credentials, bill_id, state):
     elif token == "expired":
         expired = jwt.encode(
             {"sub": credentials["username"], "exp": datetime.now(timezone.utc) - timedelta(days=1)},
-            auth.SECRET_KEY,
+            auth.get_secret_key(),
             algorithm=auth.ALGORITHM,
         )
         headers = {"Authorization": f"Bearer {expired}"}

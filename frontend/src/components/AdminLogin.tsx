@@ -19,6 +19,7 @@ export default function AdminLogin({ onAuthenticated, onCancel }: AdminLoginProp
   const [mode, setMode] = useState<"loading" | "login" | "setup">("loading");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [setupCode, setSetupCode] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -43,7 +44,7 @@ export default function AdminLogin({ onAuthenticated, onCancel }: AdminLoginProp
 
     try {
       const result = mode === "setup"
-        ? await adminSetup(username, password)
+        ? await adminSetup(username, password, setupCode)
         : await adminLogin(username, password);
       onAuthenticated(result.access_token, result.username);
     } catch (err) {
@@ -84,12 +85,30 @@ export default function AdminLogin({ onAuthenticated, onCancel }: AdminLoginProp
           {mode === "setup" && (
             <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm text-amber-800">
               No admin account exists yet. Create one to access the allowance dashboard.
+              Enter the one-time setup code printed in the backend console.
             </div>
           )}
 
           {error && (
             <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-sm text-red-700">
               {error}
+            </div>
+          )}
+
+          {mode === "setup" && (
+            <div>
+              <label className="flex items-center gap-2 text-sm font-semibold text-gray-700 mb-2">
+                Setup Code
+              </label>
+              <input
+                type="text"
+                value={setupCode}
+                onChange={(e) => setSetupCode(e.target.value)}
+                placeholder="Code from the backend console"
+                required
+                autoComplete="off"
+                className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 transition-colors"
+              />
             </div>
           )}
 

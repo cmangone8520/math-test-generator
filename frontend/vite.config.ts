@@ -7,6 +7,9 @@ export default defineConfig({
   server: {
     port: 3004,
   },
+  preview: {
+    port: 3004,
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

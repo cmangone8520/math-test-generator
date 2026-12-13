@@ -29,7 +29,7 @@ class OpenAICostLimitTest(unittest.TestCase):
             self.addCleanup(p.stop)
         self.addCleanup(self._tmp.cleanup)
         database.init_db()
-        self.client = TestClient(app)
+        self.client = TestClient(app, base_url="http://localhost:8000")
 
     def _add_word(self, word: str) -> int:
         with database.get_db() as conn:
