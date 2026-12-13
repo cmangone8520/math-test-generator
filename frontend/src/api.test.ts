@@ -48,6 +48,6 @@ describe("Given a student name or spelling word with reserved URL characters", (
     const [requested, options] = fetchMock.mock.calls[0];
     expect(new URL(String(requested)).pathname).toBe("/api/student/allowance/Zo%C3%AB%20%26%20Sam%3F");
     expect(new Headers(options?.headers).has("Authorization")).toBe(false);
-    expect(new URL(getSpellingTtsUrl("ice cream?")).pathname).toBe("/api/spelling/tts/ice%20cream%3F");
+    expect(new URL(getSpellingTtsUrl(20)).pathname).toBe("/api/spelling/words/20/tts");
   });
 });

@@ -18,6 +18,7 @@ def isolate_services(monkeypatch, tmp_path):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setattr(auth, "SECRET_KEY", "test-only-signing-key")
     monkeypatch.setattr(openai_client, "_get_client", lambda: None)
+    monkeypatch.setattr(openai_client, "TTS_CACHE_DIR", str(tmp_path / "tts"))
     monkeypatch.setattr(main, "datetime", FixedDateTime)
 
 
