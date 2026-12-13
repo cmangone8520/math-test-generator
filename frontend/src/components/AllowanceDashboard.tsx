@@ -10,7 +10,7 @@
  * Requires a valid admin JWT token passed as a prop.
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { getAllowance, type AllowanceSummary, type StudentAllowance } from "../api";
 import { DollarSign, Search, ChevronDown, ChevronUp, LogOut, TrendingUp, Receipt } from "lucide-react";
 import AllowanceBilling from "./AllowanceBilling";
@@ -29,11 +29,7 @@ export default function AllowanceDashboard({ token, username, onLogout }: Allowa
   const [expandedStudent, setExpandedStudent] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"overview" | "bills">("overview");
 
-  useEffect(() => {
-    loadAllowance();
-  }, []);
-
-  const loadAllowance = async (name?: string) => {
+  const loadAllowance = useCallback(async (name?: string) => {
     setLoading(true);
     setError("");
     try {
@@ -44,7 +40,11 @@ export default function AllowanceDashboard({ token, username, onLogout }: Allowa
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
+
+  useEffect(() => {
+    loadAllowance();
+  }, [loadAllowance]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
