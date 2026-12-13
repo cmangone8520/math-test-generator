@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+import jwt
 import pytest
-from jose import jwt
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from app import auth, database
