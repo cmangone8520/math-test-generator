@@ -301,9 +301,12 @@ def generate_tts_audio(word: str) -> bytes | None:
         logger.warning("OpenAI TTS generation failed for '%s': %s", word, exc)
         return None
 
-    os.makedirs(TTS_CACHE_DIR, exist_ok=True)
     tmp_path = f"{cache_path}.{os.getpid()}.{threading.get_ident()}.tmp"
-    with open(tmp_path, "wb") as f:
-        f.write(audio)
-    os.replace(tmp_path, cache_path)
+    try:
+        os.makedirs(TTS_CACHE_DIR, exist_ok=True)
+        with open(tmp_path, "wb") as f:
+            f.write(audio)
+        os.replace(tmp_path, cache_path)
+    except OSError as exc:
+        logger.warning("Could not cache TTS audio for '%s': %s", word, exc)
     return audio

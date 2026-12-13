@@ -64,6 +64,13 @@ class OpenAICostLimitTest(unittest.TestCase):
             self.assertEqual(res.content, b"mp3-bytes")
         self.assertEqual(self.openai.audio.speech.create.call_count, 1)
 
+    def test_cache_write_failure_still_returns_audio(self):
+        word_id = self._add_word("pear")
+        with patch.object(openai_client.os, "replace", side_effect=OSError("read-only")):
+            res = self.client.get(f"/api/spelling/words/{word_id}/tts")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.content, b"mp3-bytes")
+
     def test_burst_of_tts_requests_hits_rate_limit(self):
         statuses = [
             self.client.get(f"/api/spelling/words/{self._add_word(f'word{i}')}/tts").status_code
