@@ -114,7 +114,7 @@ The application follows a standard three-tier architecture:
 
 | Layer      | Technology                              |
 | ---------- | --------------------------------------- |
-| Frontend   | React 18, TypeScript, Vite, Tailwind CSS |
+| Frontend   | React 19, TypeScript, Vite, Tailwind CSS |
 | Backend    | Python 3.12, FastAPI                    |
 | Database   | SQLite (WAL mode)                       |
 | Icons      | Lucide React                            |
