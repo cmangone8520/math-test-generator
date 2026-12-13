@@ -22,6 +22,7 @@ def isolate_services(monkeypatch, tmp_path):
     monkeypatch.setenv("JWT_SECRET_KEY", "test-only-signing-key-0123456789abcdef")
     monkeypatch.setattr(auth, "_setup_code", TEST_SETUP_CODE)
     monkeypatch.setattr(openai_client, "_get_client", lambda: None)
+    monkeypatch.setattr(openai_client, "TTS_CACHE_DIR", str(tmp_path / "tts"))
     monkeypatch.setattr(main, "datetime", FixedDateTime)
     auth.get_secret_key.cache_clear()
     yield
