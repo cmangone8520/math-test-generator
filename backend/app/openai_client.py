@@ -5,9 +5,13 @@ If the key is not set or the API call fails, the system falls back
 to template-based generation.
 """
 
+import hashlib
 import json
 import logging
 import os
+import threading
+import time
+from collections import deque
 
 from dotenv import load_dotenv
 from openai import OpenAI, OpenAIError
@@ -18,6 +22,50 @@ logger = logging.getLogger(__name__)
 load_dotenv(os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env"))
 
 _client: OpenAI | None = None
+
+MAX_TTS_WORD_LENGTH = 50
+TTS_CACHE_DIR = os.environ.get(
+    "TTS_CACHE_DIR",
+    os.path.join(os.path.dirname(os.path.dirname(__file__)), "tts_cache"),
+)
+
+
+class OpenAIRateLimitExceeded(Exception):
+    """Raised when the shared OpenAI call budget is used up."""
+
+
+class _CallLimiter:
+    """Shared per-minute and daily cap on paid OpenAI calls."""
+
+    def __init__(self, per_minute: int, per_day: int):
+        self.per_minute = per_minute
+        self.per_day = per_day
+        self._lock = threading.Lock()
+        self._recent: deque[float] = deque()
+        self._day = time.strftime("%Y-%m-%d")
+        self._day_count = 0
+
+    def acquire(self) -> None:
+        now = time.monotonic()
+        today = time.strftime("%Y-%m-%d")
+        with self._lock:
+            if today != self._day:
+                self._day = today
+                self._day_count = 0
+            while self._recent and now - self._recent[0] >= 60:
+                self._recent.popleft()
+            if self._day_count >= self.per_day:
+                raise OpenAIRateLimitExceeded("Daily OpenAI call limit reached")
+            if len(self._recent) >= self.per_minute:
+                raise OpenAIRateLimitExceeded("OpenAI calls per minute limit reached")
+            self._recent.append(now)
+            self._day_count += 1
+
+
+limiter = _CallLimiter(
+    per_minute=int(os.getenv("OPENAI_MAX_CALLS_PER_MINUTE", "60")),
+    per_day=int(os.getenv("OPENAI_MAX_CALLS_PER_DAY", "1000")),
+)
 
 
 def _get_client() -> OpenAI | None:
@@ -60,6 +108,7 @@ def generate_word_problem(
         f'{{"question": "...", "equation": "3 + 5", "answer": 8}}'
     )
 
+    limiter.acquire()
     try:
         response = client.chat.completions.create(
             model="gpt-4o-mini",
@@ -166,6 +215,7 @@ def generate_spelling_words(
         f"\nDifficulty must be one of: easy, medium, hard."
     )
 
+    limiter.acquire()
     try:
         response = client.chat.completions.create(
             model="gpt-4o-mini",
@@ -215,14 +265,29 @@ def generate_spelling_words(
 
 
 def generate_tts_audio(word: str) -> bytes | None:
-    """Use OpenAI TTS to generate audio for a spelling word.
+    """Return MP3 audio for a spelling word, using an on-disk cache.
 
-    Returns MP3 audio bytes, or None if the API is unavailable.
+    Only cache misses call OpenAI TTS. Returns None if the word is too long
+    or the API is unavailable.
     """
+    word = word.strip().lower()
+    if not word or len(word) > MAX_TTS_WORD_LENGTH:
+        return None
+
+    cache_path = os.path.join(
+        TTS_CACHE_DIR, hashlib.sha256(word.encode()).hexdigest() + ".mp3"
+    )
+    try:
+        with open(cache_path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        pass
+
     client = _get_client()
     if client is None:
         return None
 
+    limiter.acquire()
     try:
         response = client.audio.speech.create(
             model="tts-1",
@@ -230,8 +295,14 @@ def generate_tts_audio(word: str) -> bytes | None:
             input=word,
             response_format="mp3",
         )
-        return response.content
-
+        audio = response.content
     except OpenAIError as exc:
         logger.warning("OpenAI TTS generation failed for '%s': %s", word, exc)
         return None
+
+    os.makedirs(TTS_CACHE_DIR, exist_ok=True)
+    tmp_path = f"{cache_path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp_path, "wb") as f:
+        f.write(audio)
+    os.replace(tmp_path, cache_path)
+    return audio

@@ -9,6 +9,9 @@ dist/
 # SQLite database
 *.db
 
+# TTS audio cache
+backend/tts_cache/
+
 # Node
 node_modules/
 dist/

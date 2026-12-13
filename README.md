@@ -285,7 +285,7 @@ After submitting, you'll see:
 | POST   | `/api/spelling/tests/{id}/submit`   | Submit answers and get scored results            |
 | POST   | `/api/spelling/tests/{id}/retake`   | Create a new test with same parameters           |
 | DELETE | `/api/spelling/tests/{id}`          | Delete a spelling test and all its words         |
-| GET    | `/api/spelling/tts/{word}`          | Get MP3 audio pronunciation of a word (via OpenAI TTS) |
+| GET    | `/api/spelling/words/{word_id}/tts` | Get MP3 audio pronunciation of a stored spelling word (via OpenAI TTS, cached on disk) |
 
 ### Admin & Authentication
 
@@ -384,6 +384,8 @@ OpenAI powers three features: creative word problems, grade-appropriate spelling
    OPENAI_API_KEY=sk-your-key-here
    ```
 3. Restart the backend.
+
+All OpenAI calls share one limiter: `OPENAI_MAX_CALLS_PER_MINUTE` (default 60) and `OPENAI_MAX_CALLS_PER_DAY` (default 1000). Requests over a cap get HTTP 429. TTS audio is cached in `backend/tts_cache/`, so replaying a word costs nothing.
 
 If the key is not set or the API is unreachable, the app automatically falls back to built-in templates and word lists — no configuration required for basic usage.
 
