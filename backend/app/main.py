@@ -194,22 +194,24 @@ async def submit_test(test_id: int, submission: TestSubmit):
         if test_row["completed"]:
             raise HTTPException(status_code=400, detail="Test already completed")
 
-        score = 0
+        if len(submission.answers) > test_row["total_questions"]:
+            raise HTTPException(status_code=400, detail="Too many answers for this test")
+
+        question_ids = {answer.question_id for answer in submission.answers}
+        if len(question_ids) != len(submission.answers):
+            raise HTTPException(status_code=400, detail="Duplicate question IDs")
+
+        questions_by_id = {
+            row["id"]: row for row in conn.execute(
+                "SELECT * FROM questions WHERE test_id = ?", (test_id,)
+            )
+        }
+        if not question_ids.issubset(questions_by_id):
+            raise HTTPException(status_code=400, detail="Question ID not found in this test")
+
         for answer in submission.answers:
-            question = conn.execute(
-                "SELECT * FROM questions WHERE id = ? AND test_id = ?",
-                (answer.question_id, test_id),
-            ).fetchone()
-
-            if not question:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Question {answer.question_id} not found in this test",
-                )
-
+            question = questions_by_id[answer.question_id]
             is_correct = abs(answer.student_answer - question["correct_answer"]) < 0.01
-            if is_correct:
-                score += 1
 
             # Check equation correctness for word problems
             equation_correct = None
@@ -232,11 +234,17 @@ async def submit_test(test_id: int, submission: TestSubmit):
                 ),
             )
 
+        score = conn.execute(
+            "SELECT COUNT(*) FROM questions WHERE test_id = ? AND is_correct = 1",
+            (test_id,),
+        ).fetchone()[0]
         completed_at = datetime.now().isoformat()
-        conn.execute(
-            "UPDATE tests SET score = ?, completed = 1, completed_at = ? WHERE id = ?",
+        result = conn.execute(
+            "UPDATE tests SET score = ?, completed = 1, completed_at = ? WHERE id = ? AND completed = 0",
             (score, completed_at, test_id),
         )
+        if result.rowcount != 1:
+            raise HTTPException(status_code=400, detail="Test is no longer available for submission")
 
         questions = conn.execute(
             "SELECT * FROM questions WHERE test_id = ? ORDER BY id", (test_id,)
@@ -433,13 +441,10 @@ async def admin_verify(username: str = Depends(require_admin)):
 # ---------------------------------------------------------------------------
 
 def _calculate_allowance(score: int, total_questions: int) -> float:
-    """Calculate allowance: percentage / 100 = dollar amount.
-
-    100% -> $1.00, 90% -> $0.90, etc.
-    """
-    if total_questions == 0:
+    """Calculate allowance from the test percentage, capped at $1.00."""
+    if total_questions <= 0:
         return 0.0
-    percentage = score / total_questions * 100
+    percentage = min(score, total_questions) / total_questions * 100
     return round(percentage / 100, 2)
 
 
@@ -683,24 +688,30 @@ def _generate_bills_for_period(
 
         if existing:
             bill_id = existing["id"]
-            # Update earned amount in case new tests were completed
-            total_due = round(earned + existing["adjustment"], 2)
-            conn.execute(
-                """UPDATE allowance_bills
-                   SET earned_amount = ?, total_due = ?
-                   WHERE id = ?""",
-                (round(earned, 2), total_due, bill_id),
-            )
             paid = bool(existing["paid"])
             paid_at = existing["paid_at"]
             adjustment = existing["adjustment"]
             created_at = existing["created_at"]
+            if paid:
+                earned_amount = existing["earned_amount"]
+                total_due = existing["total_due"]
+            else:
+                # Update earned amount in case new tests were completed
+                earned_amount = round(earned, 2)
+                total_due = round(earned + adjustment, 2)
+                conn.execute(
+                    """UPDATE allowance_bills
+                       SET earned_amount = ?, total_due = ?
+                       WHERE id = ?""",
+                    (earned_amount, total_due, bill_id),
+                )
         else:
+            earned_amount = total_due = round(earned, 2)
             cursor = conn.execute(
                 """INSERT INTO allowance_bills
                    (student_name, period_start, period_end, earned_amount, adjustment, total_due)
                    VALUES (?, ?, ?, ?, 0.0, ?)""",
-                (student_name, period_start, period_end, round(earned, 2), round(earned, 2)),
+                (student_name, period_start, period_end, earned_amount, total_due),
             )
             bill_id = cursor.lastrowid
             paid = False
@@ -732,9 +743,9 @@ def _generate_bills_for_period(
                 student_name=student_name,
                 period_start=period_start,
                 period_end=period_end,
-                earned_amount=round(earned, 2),
+                earned_amount=earned_amount,
                 adjustment=adjustment,
-                total_due=round(earned + adjustment, 2),
+                total_due=total_due,
                 paid=paid,
                 paid_at=paid_at,
                 created_at=created_at,
@@ -1084,22 +1095,24 @@ async def submit_spelling_test(test_id: int, submission: SpellingTestSubmit):
         if test_row["completed"]:
             raise HTTPException(status_code=400, detail="Test already completed")
 
-        score = 0
+        if len(submission.answers) > test_row["total_words"]:
+            raise HTTPException(status_code=400, detail="Too many answers for this test")
+
+        word_ids = {answer.word_id for answer in submission.answers}
+        if len(word_ids) != len(submission.answers):
+            raise HTTPException(status_code=400, detail="Duplicate word IDs")
+
+        words_by_id = {
+            row["id"]: row for row in conn.execute(
+                "SELECT * FROM spelling_words WHERE test_id = ?", (test_id,)
+            )
+        }
+        if not word_ids.issubset(words_by_id):
+            raise HTTPException(status_code=400, detail="Word ID not found in this test")
+
         for answer in submission.answers:
-            word_row = conn.execute(
-                "SELECT * FROM spelling_words WHERE id = ? AND test_id = ?",
-                (answer.word_id, test_id),
-            ).fetchone()
-
-            if not word_row:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Word {answer.word_id} not found in this test",
-                )
-
+            word_row = words_by_id[answer.word_id]
             is_correct = answer.student_answer.strip().lower() == word_row["word"].strip().lower()
-            if is_correct:
-                score += 1
 
             conn.execute(
                 """UPDATE spelling_words
@@ -1108,11 +1121,17 @@ async def submit_spelling_test(test_id: int, submission: SpellingTestSubmit):
                 (answer.student_answer.strip(), 1 if is_correct else 0, answer.word_id),
             )
 
+        score = conn.execute(
+            "SELECT COUNT(*) FROM spelling_words WHERE test_id = ? AND is_correct = 1",
+            (test_id,),
+        ).fetchone()[0]
         completed_at = datetime.now().isoformat()
-        conn.execute(
-            "UPDATE spelling_tests SET score = ?, completed = 1, completed_at = ? WHERE id = ?",
+        result = conn.execute(
+            "UPDATE spelling_tests SET score = ?, completed = 1, completed_at = ? WHERE id = ? AND completed = 0",
             (score, completed_at, test_id),
         )
+        if result.rowcount != 1:
+            raise HTTPException(status_code=400, detail="Test is no longer available for submission")
 
         words = conn.execute(
             "SELECT * FROM spelling_words WHERE test_id = ? ORDER BY id", (test_id,)
