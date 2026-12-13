@@ -9,12 +9,15 @@ Word problems use OpenAI for creative variety with a template fallback.
 
 import logging
 import random
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import Enum
 
 from app.openai_client import generate_word_problem
 
 logger = logging.getLogger(__name__)
+
+_MAX_OPENAI_WORKERS = 8
 
 
 class AlgebraType(Enum):
@@ -40,13 +43,26 @@ def generate_problems(age: int, grade_level: int, num_questions: int) -> list[Ma
     """Generate math problems appropriate for the given age and grade level."""
     operations = _get_operations_for_grade(grade_level)
     difficulties = _get_difficulty_for_grade(grade_level)
-    problems: list[MathProblem] = []
+    specs = [(random.choice(operations), random.choice(difficulties)) for _ in range(num_questions)]
 
-    for _ in range(num_questions):
-        operation = random.choice(operations)
-        difficulty = random.choice(difficulties)
-        problem = _create_problem(operation, grade_level, difficulty)
-        problems.append(problem)
+    # Word problems each make a blocking OpenAI call, so run them concurrently
+    # instead of one after another.
+    word_indices = [i for i, (op, _) in enumerate(specs) if op == "word_problem"]
+    problems: list[MathProblem | None] = [None] * num_questions
+    if len(word_indices) > 1:
+        with ThreadPoolExecutor(max_workers=min(len(word_indices), _MAX_OPENAI_WORKERS)) as pool:
+            futures = {
+                i: pool.submit(_create_problem, specs[i][0], grade_level, specs[i][1])
+                for i in word_indices
+            }
+            for i, (operation, difficulty) in enumerate(specs):
+                if i not in futures:
+                    problems[i] = _create_problem(operation, grade_level, difficulty)
+            for i, future in futures.items():
+                problems[i] = future.result()
+    else:
+        for i, (operation, difficulty) in enumerate(specs):
+            problems[i] = _create_problem(operation, grade_level, difficulty)
 
     return problems
 
