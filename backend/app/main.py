@@ -688,24 +688,30 @@ def _generate_bills_for_period(
 
         if existing:
             bill_id = existing["id"]
-            # Update earned amount in case new tests were completed
-            total_due = round(earned + existing["adjustment"], 2)
-            conn.execute(
-                """UPDATE allowance_bills
-                   SET earned_amount = ?, total_due = ?
-                   WHERE id = ?""",
-                (round(earned, 2), total_due, bill_id),
-            )
             paid = bool(existing["paid"])
             paid_at = existing["paid_at"]
             adjustment = existing["adjustment"]
             created_at = existing["created_at"]
+            if paid:
+                earned_amount = existing["earned_amount"]
+                total_due = existing["total_due"]
+            else:
+                # Update earned amount in case new tests were completed
+                earned_amount = round(earned, 2)
+                total_due = round(earned + adjustment, 2)
+                conn.execute(
+                    """UPDATE allowance_bills
+                       SET earned_amount = ?, total_due = ?
+                       WHERE id = ?""",
+                    (earned_amount, total_due, bill_id),
+                )
         else:
+            earned_amount = total_due = round(earned, 2)
             cursor = conn.execute(
                 """INSERT INTO allowance_bills
                    (student_name, period_start, period_end, earned_amount, adjustment, total_due)
                    VALUES (?, ?, ?, ?, 0.0, ?)""",
-                (student_name, period_start, period_end, round(earned, 2), round(earned, 2)),
+                (student_name, period_start, period_end, earned_amount, total_due),
             )
             bill_id = cursor.lastrowid
             paid = False
@@ -737,9 +743,9 @@ def _generate_bills_for_period(
                 student_name=student_name,
                 period_start=period_start,
                 period_end=period_end,
-                earned_amount=round(earned, 2),
+                earned_amount=earned_amount,
                 adjustment=adjustment,
-                total_due=round(earned + adjustment, 2),
+                total_due=total_due,
                 paid=paid,
                 paid_at=paid_at,
                 created_at=created_at,
