@@ -9,6 +9,7 @@ A full-stack educational application that generates age and grade-appropriate ma
 - [Tech Stack](#tech-stack)
 - [Prerequisites](#prerequisites)
 - [Getting Started](#getting-started)
+- [Testing](#testing)
 - [Usage](#usage)
 - [API Endpoints](#api-endpoints)
 - [Project Structure](#project-structure)
@@ -184,6 +185,30 @@ cp backend/.env.example backend/.env
 ```
 
 See the [Configuration](#configuration) section for details.
+
+## Testing
+
+Run the backend behavior tests and branch coverage report with Python 3.12 and Poetry:
+
+```bash
+cd backend
+poetry install --with dev
+poetry run pytest --cov=app --cov-branch --cov-report=term
+```
+
+The Gherkin scenarios in `backend/tests/features/` exercise FastAPI with temporary SQLite databases and mocked OpenAI responses. No API key or running server is needed.
+
+From the repository root, run the frontend checks with Node.js 22:
+
+```bash
+cd frontend
+npm ci
+npm run lint
+npm test
+npm run build
+```
+
+GitHub Actions runs both sets of checks on pull requests and pushes to `main`.
 
 ## Usage
 
