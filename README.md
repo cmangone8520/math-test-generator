@@ -412,7 +412,7 @@ If `JWT_SECRET_KEY` is not set, a random secret is generated on first run and st
 JWT_SECRET_KEY=<output of: python -c "import secrets; print(secrets.token_urlsafe(48))">
 ```
 
-The API only accepts browser requests from `http://localhost:3004` and `http://127.0.0.1:3004`, and only `Host` headers of `localhost` or `127.0.0.1`. Override with comma-separated `ALLOWED_ORIGINS` / `ALLOWED_HOSTS` environment variables if you serve the frontend elsewhere.
+The API only accepts browser requests from `http://localhost:3004` and `http://127.0.0.1:3004` (both `npm run dev` and `npm run preview` use port 3004) plus its own `/docs` page, and only `Host` headers of `localhost` or `127.0.0.1`. Override with comma-separated `ALLOWED_ORIGINS` / `ALLOWED_HOSTS` environment variables if you serve the frontend elsewhere.
 
 ### Database Location
 
