@@ -140,21 +140,25 @@ def generate_word_problem(
             content = "\n".join(lines).strip()
 
         data = json.loads(content)
+        if not isinstance(data, dict):
+            return None
 
         question = data.get("question")
         answer = data.get("answer")
-        equation = data.get("equation")
+        equation = data.get("equation", "")
 
         if not isinstance(question, str) or question.strip() == "":
             return None
-        if not isinstance(answer, (int, float)):
+        if not isinstance(answer, (int, float)) or isinstance(answer, bool):
+            return None
+        if not isinstance(equation, str):
             return None
 
         result: dict[str, str | float] = {
             "question": question.strip(),
             "answer": float(answer),
         }
-        if isinstance(equation, str) and equation.strip():
+        if equation.strip():
             result["equation"] = equation.strip()
         return result
 
@@ -246,13 +250,27 @@ def generate_spelling_words(
             content = "\n".join(lines).strip()
 
         data = json.loads(content)
-        words_list = data.get("words", [])
+        if not isinstance(data, dict):
+            return None
+
+        words_list = data.get("words")
+        if not isinstance(words_list, list):
+            return None
 
         result: list[dict[str, str]] = []
         for item in words_list:
-            word = item.get("word", "").strip().lower()
-            hint = item.get("hint", "").strip()
-            difficulty = item.get("difficulty", "medium").strip().lower()
+            if not isinstance(item, dict):
+                return None
+
+            word = item.get("word", "")
+            hint = item.get("hint", "")
+            difficulty = item.get("difficulty", "medium")
+            if not all(isinstance(value, str) for value in (word, hint, difficulty)):
+                return None
+
+            word = word.strip().lower()
+            hint = hint.strip()
+            difficulty = difficulty.strip().lower()
             if difficulty not in ("easy", "medium", "hard"):
                 difficulty = "medium"
             if word:
