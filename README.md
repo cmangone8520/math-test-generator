@@ -9,6 +9,7 @@ A full-stack educational application that generates age and grade-appropriate ma
 - [Tech Stack](#tech-stack)
 - [Prerequisites](#prerequisites)
 - [Getting Started](#getting-started)
+- [Testing](#testing)
 - [Usage](#usage)
 - [API Endpoints](#api-endpoints)
 - [Project Structure](#project-structure)
@@ -118,7 +119,7 @@ The application follows a standard three-tier architecture:
 | Database   | SQLite (WAL mode)                       |
 | Icons      | Lucide React                            |
 | AI (opt.)  | OpenAI gpt-4o-mini (word problems, spelling words, TTS audio) |
-| Auth       | bcrypt (password hashing), python-jose (JWT tokens) |
+| Auth       | bcrypt (password hashing), PyJWT (JWT tokens) |
 
 ## Prerequisites
 
@@ -185,6 +186,30 @@ cp backend/.env.example backend/.env
 
 See the [Configuration](#configuration) section for details.
 
+## Testing
+
+Run the backend behavior tests and branch coverage report with Python 3.12 and Poetry:
+
+```bash
+cd backend
+poetry install --with dev
+poetry run pytest --cov=app --cov-branch --cov-report=term
+```
+
+The Gherkin scenarios in `backend/tests/features/` exercise FastAPI with temporary SQLite databases and mocked OpenAI responses. No API key or running server is needed.
+
+From the repository root, run the frontend checks with Node.js 22:
+
+```bash
+cd frontend
+npm ci
+npm run lint
+npm test
+npm run build
+```
+
+GitHub Actions runs both sets of checks on pull requests and pushes to `main`.
+
 ## Usage
 
 ### Creating a Math Test
@@ -246,7 +271,7 @@ After submitting, you'll see:
 ### Admin Dashboard
 
 1. Click **"Admin"** in the header
-2. On first use, create an admin account (username + password, min 6 characters)
+2. On first use, create an admin account (username + password, min 6 characters) using the one-time setup code printed in the backend console
 3. On subsequent visits, log in with your credentials
 4. **Allowance Overview** tab: view total allowance, test count, and per-student breakdowns
 5. **Weekly Bills** tab: manage weekly billing periods
@@ -285,7 +310,7 @@ After submitting, you'll see:
 | POST   | `/api/spelling/tests/{id}/submit`   | Submit answers and get scored results            |
 | POST   | `/api/spelling/tests/{id}/retake`   | Create a new test with same parameters           |
 | DELETE | `/api/spelling/tests/{id}`          | Delete a spelling test and all its words         |
-| GET    | `/api/spelling/tts/{word}`          | Get MP3 audio pronunciation of a word (via OpenAI TTS) |
+| GET    | `/api/spelling/words/{word_id}/tts` | Get MP3 audio pronunciation of a stored spelling word (via OpenAI TTS, cached on disk) |
 
 ### Admin & Authentication
 
@@ -385,6 +410,8 @@ OpenAI powers three features: creative word problems, grade-appropriate spelling
    ```
 3. Restart the backend.
 
+All OpenAI calls share one limiter: `OPENAI_MAX_CALLS_PER_MINUTE` (default 60) and `OPENAI_MAX_CALLS_PER_DAY` (default 1000). Requests over a cap get HTTP 429. TTS audio is cached in `backend/tts_cache/`, so replaying a word costs nothing.
+
 If the key is not set or the API is unreachable, the app automatically falls back to built-in templates and word lists — no configuration required for basic usage.
 
 > **Security:** The `.env` file is gitignored and the API key is only used server-side. It is never exposed to the frontend.
@@ -394,7 +421,7 @@ If the key is not set or the API is unreachable, the app automatically falls bac
 The app includes an admin area for tracking student allowance earnings:
 
 1. Click **"Admin"** in the header
-2. On first use, create an admin account (username + password, min 6 characters)
+2. On first use, create an admin account (username + password, min 6 characters) using the one-time setup code printed in the backend console
 3. On subsequent visits, log in with your credentials
 4. The dashboard shows each student's total allowance earned and per-test breakdown
 
@@ -407,10 +434,12 @@ Both math and spelling tests contribute to a single combined allowance total per
 
 Admin passwords are hashed with bcrypt. Sessions use JWT tokens (24-hour expiry) stored in the browser's localStorage.
 
-You can optionally set a custom JWT secret in `backend/.env`:
+If `JWT_SECRET_KEY` is not set, a random secret is generated on first run and stored in the gitignored `backend/.jwt_secret`. To set your own (at least 32 characters; placeholder values are refused), add it to `backend/.env`:
 ```env
-JWT_SECRET_KEY=your-custom-secret-here
+JWT_SECRET_KEY=<output of: python -c "import secrets; print(secrets.token_urlsafe(48))">
 ```
+
+The API only accepts browser requests from `http://localhost:3004` and `http://127.0.0.1:3004` (both `npm run dev` and `npm run preview` use port 3004) plus its own `/docs` page, and only `Host` headers of `localhost` or `127.0.0.1`. Override with comma-separated `ALLOWED_ORIGINS` / `ALLOWED_HOSTS` environment variables if you serve the frontend elsewhere.
 
 ### Database Location
 

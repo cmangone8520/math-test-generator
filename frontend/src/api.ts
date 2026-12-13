@@ -146,12 +146,16 @@ export async function adminStatus(): Promise<{ admin_exists: boolean }> {
   return res.json();
 }
 
-/** Create the first admin account (only works when no admin exists). */
-export async function adminSetup(username: string, password: string): Promise<TokenResponse> {
+/** Create the first admin account (only works when no admin exists; needs the console setup code). */
+export async function adminSetup(
+  username: string,
+  password: string,
+  setupCode: string,
+): Promise<TokenResponse> {
   const res = await fetch(`${API_URL}/api/admin/setup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, setup_code: setupCode }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Setup failed" }));
@@ -345,9 +349,9 @@ export async function deleteSpellingTest(testId: number): Promise<void> {
   if (!res.ok) throw new Error("Failed to delete spelling test");
 }
 
-/** Build the URL for the text-to-speech audio endpoint for a word. */
-export function getSpellingTtsUrl(word: string): string {
-  return `${API_URL}/api/spelling/tts/${encodeURIComponent(word)}`;
+/** Build the URL for the text-to-speech audio endpoint for a stored word. */
+export function getSpellingTtsUrl(wordId: number): string {
+  return `${API_URL}/api/spelling/words/${wordId}/tts`;
 }
 
 // ---------------------------------------------------------------------------

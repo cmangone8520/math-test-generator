@@ -14,11 +14,13 @@ the FastAPI event loop.
 """
 
 import asyncio
+import os
 import re as _re
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse, Response
 from datetime import datetime, timedelta
 
 from app.database import get_db, init_db
@@ -47,31 +49,85 @@ from app.models import (
 )
 from app.math_generator import generate_problems
 from app.spelling_generator import generate_spelling_list
-from app.openai_client import generate_tts_audio
+from app.openai_client import (
+    MAX_TTS_WORD_LENGTH,
+    OpenAIRateLimitExceeded,
+    generate_tts_audio,
+)
 from app.auth import (
+    check_setup_code,
+    consume_setup_code,
     create_access_token,
+    get_secret_key,
+    get_setup_code,
     hash_password,
     require_admin,
     verify_password,
+    verify_password_dummy,
 )
+
+
+def _env_list(name: str, default: list[str]) -> list[str]:
+    value = os.environ.get(name, "")
+    items = [item.strip() for item in value.split(",") if item.strip()]
+    return items or default
+
+
+# Only the local frontend may call the API from a browser; Host is checked
+# to block DNS rebinding. Override with comma-separated env vars if needed.
+ALLOWED_ORIGINS = [
+    o for o in _env_list(
+        "ALLOWED_ORIGINS", ["http://localhost:3004", "http://127.0.0.1:3004"]
+    ) if o != "*"
+]
+ALLOWED_HOSTS = [
+    h for h in _env_list("ALLOWED_HOSTS", ["localhost", "127.0.0.1"]) if h != "*"
+]
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 app = FastAPI(title="Math Test Generator API")
 
-# Allow all origins so the frontend (on a different port) can reach the API.
-# Do not remove this for full-stack development.
+
+@app.middleware("http")
+async def reject_foreign_origin(request: Request, call_next):
+    """Reject state-changing requests sent from a foreign browser origin."""
+    origin = request.headers.get("origin")
+    # Host is already restricted by TrustedHostMiddleware, so a same-origin
+    # request (e.g. the /docs page) is safe to allow.
+    same_origin = f"{request.url.scheme}://{request.headers.get('host', '')}"
+    if (
+        request.method in _UNSAFE_METHODS
+        and origin is not None
+        and origin not in ALLOWED_ORIGINS
+        and origin != same_origin
+    ):
+        return JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allows all origins
-    allow_credentials=True,
-    allow_methods=["*"],  # Allows all methods
-    allow_headers=["*"],  # Allows all headers
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
 
 @app.on_event("startup")
 def on_startup():
     """Initialize the database schema on application startup."""
+    get_secret_key()
     init_db()
+    with get_db() as conn:
+        admin_exists = conn.execute("SELECT COUNT(*) AS cnt FROM admins").fetchone()["cnt"] > 0
+    if not admin_exists and get_setup_code():
+        print(
+            "\n*** No admin account exists. One-time admin setup code: "
+            f"{get_setup_code()} ***\n",
+            flush=True,
+        )
 
 
 @app.get("/healthz")
@@ -194,22 +250,24 @@ async def submit_test(test_id: int, submission: TestSubmit):
         if test_row["completed"]:
             raise HTTPException(status_code=400, detail="Test already completed")
 
-        score = 0
+        if len(submission.answers) > test_row["total_questions"]:
+            raise HTTPException(status_code=400, detail="Too many answers for this test")
+
+        question_ids = {answer.question_id for answer in submission.answers}
+        if len(question_ids) != len(submission.answers):
+            raise HTTPException(status_code=400, detail="Duplicate question IDs")
+
+        questions_by_id = {
+            row["id"]: row for row in conn.execute(
+                "SELECT * FROM questions WHERE test_id = ?", (test_id,)
+            )
+        }
+        if not question_ids.issubset(questions_by_id):
+            raise HTTPException(status_code=400, detail="Question ID not found in this test")
+
         for answer in submission.answers:
-            question = conn.execute(
-                "SELECT * FROM questions WHERE id = ? AND test_id = ?",
-                (answer.question_id, test_id),
-            ).fetchone()
-
-            if not question:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Question {answer.question_id} not found in this test",
-                )
-
+            question = questions_by_id[answer.question_id]
             is_correct = abs(answer.student_answer - question["correct_answer"]) < 0.01
-            if is_correct:
-                score += 1
 
             # Check equation correctness for word problems
             equation_correct = None
@@ -232,11 +290,17 @@ async def submit_test(test_id: int, submission: TestSubmit):
                 ),
             )
 
+        score = conn.execute(
+            "SELECT COUNT(*) FROM questions WHERE test_id = ? AND is_correct = 1",
+            (test_id,),
+        ).fetchone()[0]
         completed_at = datetime.now().isoformat()
-        conn.execute(
-            "UPDATE tests SET score = ?, completed = 1, completed_at = ? WHERE id = ?",
+        result = conn.execute(
+            "UPDATE tests SET score = ?, completed = 1, completed_at = ? WHERE id = ? AND completed = 0",
             (score, completed_at, test_id),
         )
+        if result.rowcount != 1:
+            raise HTTPException(status_code=400, detail="Test is no longer available for submission")
 
         questions = conn.execute(
             "SELECT * FROM questions WHERE test_id = ? ORDER BY id", (test_id,)
@@ -389,7 +453,10 @@ async def admin_status():
 
 @app.post("/api/admin/setup", response_model=TokenResponse)
 async def admin_setup(data: AdminSetup):
-    """Create the first admin account. Fails if one already exists."""
+    """Create the first admin account. Fails if one already exists.
+
+    Requires the one-time setup code printed to the server console.
+    """
     with get_db() as conn:
         row = conn.execute("SELECT COUNT(*) as cnt FROM admins").fetchone()
         if row["cnt"] > 0:
@@ -397,11 +464,17 @@ async def admin_setup(data: AdminSetup):
                 status_code=400,
                 detail="Admin account already exists. Use login instead.",
             )
+        if not check_setup_code(data.setup_code):
+            raise HTTPException(
+                status_code=403,
+                detail="Invalid setup code. Use the code printed in the backend console.",
+            )
         pw_hash = hash_password(data.password)
         conn.execute(
             "INSERT INTO admins (username, password_hash) VALUES (?, ?)",
             (data.username, pw_hash),
         )
+    consume_setup_code()
     token = create_access_token(data.username)
     return TokenResponse(access_token=token, username=data.username)
 
@@ -413,7 +486,11 @@ async def admin_login(data: AdminLogin):
         row = conn.execute(
             "SELECT * FROM admins WHERE username = ?", (data.username,)
         ).fetchone()
-    if row is None or not verify_password(data.password, row["password_hash"]):
+    if row is None:
+        await asyncio.to_thread(verify_password_dummy, data.password)
+    if row is None or not await asyncio.to_thread(
+        verify_password, data.password, row["password_hash"]
+    ):
         raise HTTPException(
             status_code=401,
             detail="Invalid username or password",
@@ -433,13 +510,10 @@ async def admin_verify(username: str = Depends(require_admin)):
 # ---------------------------------------------------------------------------
 
 def _calculate_allowance(score: int, total_questions: int) -> float:
-    """Calculate allowance: percentage / 100 = dollar amount.
-
-    100% -> $1.00, 90% -> $0.90, etc.
-    """
-    if total_questions == 0:
+    """Calculate allowance from the test percentage, capped at $1.00."""
+    if total_questions <= 0:
         return 0.0
-    percentage = score / total_questions * 100
+    percentage = min(score, total_questions) / total_questions * 100
     return round(percentage / 100, 2)
 
 
@@ -683,24 +757,30 @@ def _generate_bills_for_period(
 
         if existing:
             bill_id = existing["id"]
-            # Update earned amount in case new tests were completed
-            total_due = round(earned + existing["adjustment"], 2)
-            conn.execute(
-                """UPDATE allowance_bills
-                   SET earned_amount = ?, total_due = ?
-                   WHERE id = ?""",
-                (round(earned, 2), total_due, bill_id),
-            )
             paid = bool(existing["paid"])
             paid_at = existing["paid_at"]
             adjustment = existing["adjustment"]
             created_at = existing["created_at"]
+            if paid:
+                earned_amount = existing["earned_amount"]
+                total_due = existing["total_due"]
+            else:
+                # Update earned amount in case new tests were completed
+                earned_amount = round(earned, 2)
+                total_due = round(earned + adjustment, 2)
+                conn.execute(
+                    """UPDATE allowance_bills
+                       SET earned_amount = ?, total_due = ?
+                       WHERE id = ?""",
+                    (earned_amount, total_due, bill_id),
+                )
         else:
+            earned_amount = total_due = round(earned, 2)
             cursor = conn.execute(
                 """INSERT INTO allowance_bills
                    (student_name, period_start, period_end, earned_amount, adjustment, total_due)
                    VALUES (?, ?, ?, ?, 0.0, ?)""",
-                (student_name, period_start, period_end, round(earned, 2), round(earned, 2)),
+                (student_name, period_start, period_end, earned_amount, total_due),
             )
             bill_id = cursor.lastrowid
             paid = False
@@ -732,9 +812,9 @@ def _generate_bills_for_period(
                 student_name=student_name,
                 period_start=period_start,
                 period_end=period_end,
-                earned_amount=round(earned, 2),
+                earned_amount=earned_amount,
                 adjustment=adjustment,
-                total_due=round(earned + adjustment, 2),
+                total_due=total_due,
                 paid=paid,
                 paid_at=paid_at,
                 created_at=created_at,
@@ -1084,22 +1164,24 @@ async def submit_spelling_test(test_id: int, submission: SpellingTestSubmit):
         if test_row["completed"]:
             raise HTTPException(status_code=400, detail="Test already completed")
 
-        score = 0
+        if len(submission.answers) > test_row["total_words"]:
+            raise HTTPException(status_code=400, detail="Too many answers for this test")
+
+        word_ids = {answer.word_id for answer in submission.answers}
+        if len(word_ids) != len(submission.answers):
+            raise HTTPException(status_code=400, detail="Duplicate word IDs")
+
+        words_by_id = {
+            row["id"]: row for row in conn.execute(
+                "SELECT * FROM spelling_words WHERE test_id = ?", (test_id,)
+            )
+        }
+        if not word_ids.issubset(words_by_id):
+            raise HTTPException(status_code=400, detail="Word ID not found in this test")
+
         for answer in submission.answers:
-            word_row = conn.execute(
-                "SELECT * FROM spelling_words WHERE id = ? AND test_id = ?",
-                (answer.word_id, test_id),
-            ).fetchone()
-
-            if not word_row:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Word {answer.word_id} not found in this test",
-                )
-
+            word_row = words_by_id[answer.word_id]
             is_correct = answer.student_answer.strip().lower() == word_row["word"].strip().lower()
-            if is_correct:
-                score += 1
 
             conn.execute(
                 """UPDATE spelling_words
@@ -1108,11 +1190,17 @@ async def submit_spelling_test(test_id: int, submission: SpellingTestSubmit):
                 (answer.student_answer.strip(), 1 if is_correct else 0, answer.word_id),
             )
 
+        score = conn.execute(
+            "SELECT COUNT(*) FROM spelling_words WHERE test_id = ? AND is_correct = 1",
+            (test_id,),
+        ).fetchone()[0]
         completed_at = datetime.now().isoformat()
-        conn.execute(
-            "UPDATE spelling_tests SET score = ?, completed = 1, completed_at = ? WHERE id = ?",
+        result = conn.execute(
+            "UPDATE spelling_tests SET score = ?, completed = 1, completed_at = ? WHERE id = ? AND completed = 0",
             (score, completed_at, test_id),
         )
+        if result.rowcount != 1:
+            raise HTTPException(status_code=400, detail="Test is no longer available for submission")
 
         words = conn.execute(
             "SELECT * FROM spelling_words WHERE test_id = ? ORDER BY id", (test_id,)
@@ -1251,13 +1339,28 @@ async def delete_spelling_test(test_id: int):
         return {"message": "Spelling test deleted successfully"}
 
 
-@app.get("/api/spelling/tts/{word}")
-async def get_tts_audio(word: str):
-    """Generate text-to-speech audio for a spelling word.
+@app.exception_handler(OpenAIRateLimitExceeded)
+async def openai_rate_limit_handler(_request, exc: OpenAIRateLimitExceeded):
+    return JSONResponse(status_code=429, content={"detail": str(exc)})
 
-    Returns MP3 audio bytes using OpenAI TTS.
-    Falls back to a 404 if the API key is not configured.
+
+@app.get("/api/spelling/words/{word_id}/tts")
+async def get_tts_audio(word_id: int):
+    """Return MP3 pronunciation audio for a stored spelling word.
+
+    Only words saved in the database can be spoken. Audio is cached on disk,
+    so repeat requests do not call OpenAI.
     """
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT word FROM spelling_words WHERE id = ?", (word_id,)
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Spelling word not found")
+    word = row["word"].strip()
+    if not word or len(word) > MAX_TTS_WORD_LENGTH:
+        raise HTTPException(status_code=400, detail="Word too long for TTS")
+
     audio_bytes = await asyncio.to_thread(generate_tts_audio, word)
     if audio_bytes is None:
         raise HTTPException(
@@ -1267,5 +1370,5 @@ async def get_tts_audio(word: str):
     return Response(
         content=audio_bytes,
         media_type="audio/mpeg",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "private, max-age=86400"},
     )

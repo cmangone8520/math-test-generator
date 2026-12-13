@@ -12,9 +12,16 @@ pydantic = "^2.12.5"
 openai = "^2.31.0"
 python-dotenv = "^1.2.2"
 bcrypt = "^5.0.0"
-python-jose = {extras = ["cryptography"], version = "^3.5.0"}
+pyjwt = "^2.15.1"
 
 
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
+
+[dependency-groups]
+dev = [
+    "pytest (>=8,<9)",
+    "pytest-bdd (>=8,<9)",
+    "pytest-cov (>=6,<7)"
+]
