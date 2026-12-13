@@ -18,3 +18,10 @@ python-jose = {extras = ["cryptography"], version = "^3.5.0"}
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
+
+[dependency-groups]
+dev = [
+    "pytest (>=8,<9)",
+    "pytest-bdd (>=8,<9)",
+    "pytest-cov (>=6,<7)"
+]

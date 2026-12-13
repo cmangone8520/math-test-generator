@@ -48,7 +48,7 @@ export default function TakeSpellingTest({ test, onTestSubmitted, onCancel }: Ta
         audioRef.current = null;
       }
 
-      const url = getSpellingTtsUrl(word.word);
+      const url = getSpellingTtsUrl(word.id);
       const audio = new Audio(url);
       audioRef.current = audio;
 
@@ -70,7 +70,7 @@ export default function TakeSpellingTest({ test, onTestSubmitted, onCancel }: Ta
       setAudioError("Failed to load audio");
       setAudioLoading(false);
     }
-  }, [word.word]);
+  }, [word.id]);
 
   const handleSubmit = async () => {
     if (!allAnswered) return;
