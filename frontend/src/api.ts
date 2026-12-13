@@ -345,9 +345,9 @@ export async function deleteSpellingTest(testId: number): Promise<void> {
   if (!res.ok) throw new Error("Failed to delete spelling test");
 }
 
-/** Build the URL for the text-to-speech audio endpoint for a word. */
-export function getSpellingTtsUrl(word: string): string {
-  return `${API_URL}/api/spelling/tts/${encodeURIComponent(word)}`;
+/** Build the URL for the text-to-speech audio endpoint for a stored word. */
+export function getSpellingTtsUrl(wordId: number): string {
+  return `${API_URL}/api/spelling/words/${wordId}/tts`;
 }
 
 // ---------------------------------------------------------------------------

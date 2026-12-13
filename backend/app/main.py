@@ -18,7 +18,7 @@ import re as _re
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from datetime import datetime, timedelta
 
 from app.database import get_db, init_db
@@ -47,7 +47,11 @@ from app.models import (
 )
 from app.math_generator import generate_problems
 from app.spelling_generator import generate_spelling_list
-from app.openai_client import generate_tts_audio
+from app.openai_client import (
+    MAX_TTS_WORD_LENGTH,
+    OpenAIRateLimitExceeded,
+    generate_tts_audio,
+)
 from app.auth import (
     create_access_token,
     hash_password,
@@ -1270,13 +1274,28 @@ async def delete_spelling_test(test_id: int):
         return {"message": "Spelling test deleted successfully"}
 
 
-@app.get("/api/spelling/tts/{word}")
-async def get_tts_audio(word: str):
-    """Generate text-to-speech audio for a spelling word.
+@app.exception_handler(OpenAIRateLimitExceeded)
+async def openai_rate_limit_handler(_request, exc: OpenAIRateLimitExceeded):
+    return JSONResponse(status_code=429, content={"detail": str(exc)})
 
-    Returns MP3 audio bytes using OpenAI TTS.
-    Falls back to a 404 if the API key is not configured.
+
+@app.get("/api/spelling/words/{word_id}/tts")
+async def get_tts_audio(word_id: int):
+    """Return MP3 pronunciation audio for a stored spelling word.
+
+    Only words saved in the database can be spoken. Audio is cached on disk,
+    so repeat requests do not call OpenAI.
     """
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT word FROM spelling_words WHERE id = ?", (word_id,)
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Spelling word not found")
+    word = row["word"].strip()
+    if not word or len(word) > MAX_TTS_WORD_LENGTH:
+        raise HTTPException(status_code=400, detail="Word too long for TTS")
+
     audio_bytes = await asyncio.to_thread(generate_tts_audio, word)
     if audio_bytes is None:
         raise HTTPException(
@@ -1286,5 +1305,5 @@ async def get_tts_audio(word: str):
     return Response(
         content=audio_bytes,
         media_type="audio/mpeg",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "private, max-age=86400"},
     )
