@@ -75,7 +75,8 @@ def _get_client() -> OpenAI | None:
     if not api_key:
         return None
     if _client is None:
-        _client = OpenAI(api_key=api_key)
+        # Retries would make extra billed calls that the limiter does not count.
+        _client = OpenAI(api_key=api_key, max_retries=0)
     return _client
 
 
