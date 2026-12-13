@@ -85,6 +85,10 @@ class CorsAndOriginTest(SecurityTestCase):
         res = self.client.delete(f"/api/tests/{test_id}", headers={"Origin": FRONTEND})
         self.assertEqual(res.status_code, 200)
 
+    def test_same_origin_docs_write_allowed(self):
+        res = self._setup_admin(Origin="http://localhost:8000")
+        self.assertEqual(res.status_code, 200)
+
     def test_foreign_origin_cannot_claim_admin(self):
         self.assertEqual(self._setup_admin(Origin=EVIL).status_code, 403)
 

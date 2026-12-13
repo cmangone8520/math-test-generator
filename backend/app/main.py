@@ -88,10 +88,14 @@ app = FastAPI(title="Math Test Generator API")
 async def reject_foreign_origin(request: Request, call_next):
     """Reject state-changing requests sent from a foreign browser origin."""
     origin = request.headers.get("origin")
+    # Host is already restricted by TrustedHostMiddleware, so a same-origin
+    # request (e.g. the /docs page) is safe to allow.
+    same_origin = f"{request.url.scheme}://{request.headers.get('host', '')}"
     if (
         request.method in _UNSAFE_METHODS
         and origin is not None
         and origin not in ALLOWED_ORIGINS
+        and origin != same_origin
     ):
         return JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
     return await call_next(request)
