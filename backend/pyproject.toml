@@ -12,7 +12,7 @@ pydantic = "^2.12.5"
 openai = "^2.31.0"
 python-dotenv = "^1.2.2"
 bcrypt = "^5.0.0"
-python-jose = {extras = ["cryptography"], version = "^3.5.0"}
+pyjwt = "^2.15.1"
 
 
 [build-system]

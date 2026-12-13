@@ -4,8 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import jwt
 from fastapi.testclient import TestClient
-from jose import jwt
 
 from app import auth, database
 from app.main import app
