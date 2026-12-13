@@ -14,11 +14,13 @@ the FastAPI event loop.
 """
 
 import asyncio
+import os
 import re as _re
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse, Response
 from datetime import datetime, timedelta
 
 from app.database import get_db, init_db
@@ -49,29 +51,75 @@ from app.math_generator import generate_problems
 from app.spelling_generator import generate_spelling_list
 from app.openai_client import generate_tts_audio
 from app.auth import (
+    check_setup_code,
+    consume_setup_code,
     create_access_token,
+    get_secret_key,
+    get_setup_code,
     hash_password,
     require_admin,
     verify_password,
+    verify_password_dummy,
 )
+
+
+def _env_list(name: str, default: list[str]) -> list[str]:
+    value = os.environ.get(name, "")
+    items = [item.strip() for item in value.split(",") if item.strip()]
+    return items or default
+
+
+# Only the local frontend may call the API from a browser; Host is checked
+# to block DNS rebinding. Override with comma-separated env vars if needed.
+ALLOWED_ORIGINS = [
+    o for o in _env_list(
+        "ALLOWED_ORIGINS", ["http://localhost:3004", "http://127.0.0.1:3004"]
+    ) if o != "*"
+]
+ALLOWED_HOSTS = [
+    h for h in _env_list("ALLOWED_HOSTS", ["localhost", "127.0.0.1"]) if h != "*"
+]
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 app = FastAPI(title="Math Test Generator API")
 
-# Allow all origins so the frontend (on a different port) can reach the API.
-# Do not remove this for full-stack development.
+
+@app.middleware("http")
+async def reject_foreign_origin(request: Request, call_next):
+    """Reject state-changing requests sent from a foreign browser origin."""
+    origin = request.headers.get("origin")
+    if (
+        request.method in _UNSAFE_METHODS
+        and origin is not None
+        and origin not in ALLOWED_ORIGINS
+    ):
+        return JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allows all origins
-    allow_credentials=True,
-    allow_methods=["*"],  # Allows all methods
-    allow_headers=["*"],  # Allows all headers
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
 
 @app.on_event("startup")
 def on_startup():
     """Initialize the database schema on application startup."""
+    get_secret_key()
     init_db()
+    with get_db() as conn:
+        admin_exists = conn.execute("SELECT COUNT(*) AS cnt FROM admins").fetchone()["cnt"] > 0
+    if not admin_exists and get_setup_code():
+        print(
+            "\n*** No admin account exists. One-time admin setup code: "
+            f"{get_setup_code()} ***\n",
+            flush=True,
+        )
 
 
 @app.get("/healthz")
@@ -397,7 +445,10 @@ async def admin_status():
 
 @app.post("/api/admin/setup", response_model=TokenResponse)
 async def admin_setup(data: AdminSetup):
-    """Create the first admin account. Fails if one already exists."""
+    """Create the first admin account. Fails if one already exists.
+
+    Requires the one-time setup code printed to the server console.
+    """
     with get_db() as conn:
         row = conn.execute("SELECT COUNT(*) as cnt FROM admins").fetchone()
         if row["cnt"] > 0:
@@ -405,11 +456,17 @@ async def admin_setup(data: AdminSetup):
                 status_code=400,
                 detail="Admin account already exists. Use login instead.",
             )
+        if not check_setup_code(data.setup_code):
+            raise HTTPException(
+                status_code=403,
+                detail="Invalid setup code. Use the code printed in the backend console.",
+            )
         pw_hash = hash_password(data.password)
         conn.execute(
             "INSERT INTO admins (username, password_hash) VALUES (?, ?)",
             (data.username, pw_hash),
         )
+    consume_setup_code()
     token = create_access_token(data.username)
     return TokenResponse(access_token=token, username=data.username)
 
@@ -421,6 +478,8 @@ async def admin_login(data: AdminLogin):
         row = conn.execute(
             "SELECT * FROM admins WHERE username = ?", (data.username,)
         ).fetchone()
+    if row is None:
+        verify_password_dummy(data.password)
     if row is None or not verify_password(data.password, row["password_hash"]):
         raise HTTPException(
             status_code=401,

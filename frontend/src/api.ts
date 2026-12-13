@@ -146,12 +146,16 @@ export async function adminStatus(): Promise<{ admin_exists: boolean }> {
   return res.json();
 }
 
-/** Create the first admin account (only works when no admin exists). */
-export async function adminSetup(username: string, password: string): Promise<TokenResponse> {
+/** Create the first admin account (only works when no admin exists; needs the console setup code). */
+export async function adminSetup(
+  username: string,
+  password: string,
+  setupCode: string,
+): Promise<TokenResponse> {
   const res = await fetch(`${API_URL}/api/admin/setup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, setup_code: setupCode }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Setup failed" }));

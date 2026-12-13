@@ -246,7 +246,7 @@ After submitting, you'll see:
 ### Admin Dashboard
 
 1. Click **"Admin"** in the header
-2. On first use, create an admin account (username + password, min 6 characters)
+2. On first use, create an admin account (username + password, min 6 characters) using the one-time setup code printed in the backend console
 3. On subsequent visits, log in with your credentials
 4. **Allowance Overview** tab: view total allowance, test count, and per-student breakdowns
 5. **Weekly Bills** tab: manage weekly billing periods
@@ -394,7 +394,7 @@ If the key is not set or the API is unreachable, the app automatically falls bac
 The app includes an admin area for tracking student allowance earnings:
 
 1. Click **"Admin"** in the header
-2. On first use, create an admin account (username + password, min 6 characters)
+2. On first use, create an admin account (username + password, min 6 characters) using the one-time setup code printed in the backend console
 3. On subsequent visits, log in with your credentials
 4. The dashboard shows each student's total allowance earned and per-test breakdown
 
@@ -407,10 +407,12 @@ Both math and spelling tests contribute to a single combined allowance total per
 
 Admin passwords are hashed with bcrypt. Sessions use JWT tokens (24-hour expiry) stored in the browser's localStorage.
 
-You can optionally set a custom JWT secret in `backend/.env`:
+If `JWT_SECRET_KEY` is not set, a random secret is generated on first run and stored in the gitignored `backend/.jwt_secret`. To set your own (at least 32 characters; placeholder values are refused), add it to `backend/.env`:
 ```env
-JWT_SECRET_KEY=your-custom-secret-here
+JWT_SECRET_KEY=<output of: python -c "import secrets; print(secrets.token_urlsafe(48))">
 ```
+
+The API only accepts browser requests from `http://localhost:3004` and `http://127.0.0.1:3004`, and only `Host` headers of `localhost` or `127.0.0.1`. Override with comma-separated `ALLOWED_ORIGINS` / `ALLOWED_HOSTS` environment variables if you serve the frontend elsewhere.
 
 ### Database Location
 

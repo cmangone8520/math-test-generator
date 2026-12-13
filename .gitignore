@@ -17,6 +17,7 @@ dist/
 .env
 .env.local
 .env.production
+.jwt_secret
 
 # IDE
 .idea/
