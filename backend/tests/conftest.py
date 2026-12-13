@@ -18,7 +18,7 @@ def isolate_services(monkeypatch, tmp_path):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setattr(auth, "SECRET_KEY", "test-only-signing-key")
     monkeypatch.setattr(openai_client, "_get_client", lambda: None)
-    monkeypatch.setattr(openai_client, "TTS_CACHE_DIR", str(tmp_path / "tts_cache"))
+    monkeypatch.setattr(openai_client, "TTS_CACHE_DIR", str(tmp_path / "tts"))
     monkeypatch.setattr(openai_client, "limiter", openai_client._CallLimiter(per_minute=1000, per_day=10000))
     monkeypatch.setattr(main, "datetime", FixedDateTime)
 

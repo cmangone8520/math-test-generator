@@ -190,17 +190,16 @@ def tts_provider(monkeypatch, state):
 def request_tts(client, state):
     with database.get_db() as conn:
         test_id = conn.execute(
-            "INSERT INTO spelling_tests (student_name, age, grade_level, num_words) VALUES ('Ada', 8, 3, 2)"
+            "INSERT INTO spelling_tests (student_name, age, grade_level, num_words) VALUES ('Ada', 10, 5, 2)"
         ).lastrowid
-        word_ids = [
+        apple, pear = (
             conn.execute(
-                "INSERT INTO spelling_words (test_id, word, difficulty) VALUES (?, ?, 'easy')",
-                (test_id, word),
+                "INSERT INTO spelling_words (test_id, word, difficulty) VALUES (?, ?, 'easy')", (test_id, word)
             ).lastrowid
             for word in ("apple", "pear")
-        ]
-    state["available"] = client.get(f"/api/spelling/words/{word_ids[0]}/tts")
-    state["unavailable"] = client.get(f"/api/spelling/words/{word_ids[1]}/tts")
+        )
+    state["available"] = client.get(f"/api/spelling/words/{apple}/tts")
+    state["unavailable"] = client.get(f"/api/spelling/words/{pear}/tts")
 
 
 @then("available audio is served as cacheable MP3 and unavailable audio returns 404")
