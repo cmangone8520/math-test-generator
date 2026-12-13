@@ -483,8 +483,10 @@ async def admin_login(data: AdminLogin):
             "SELECT * FROM admins WHERE username = ?", (data.username,)
         ).fetchone()
     if row is None:
-        verify_password_dummy(data.password)
-    if row is None or not verify_password(data.password, row["password_hash"]):
+        await asyncio.to_thread(verify_password_dummy, data.password)
+    if row is None or not await asyncio.to_thread(
+        verify_password, data.password, row["password_hash"]
+    ):
         raise HTTPException(
             status_code=401,
             detail="Invalid username or password",
