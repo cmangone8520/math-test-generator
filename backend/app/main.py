@@ -707,8 +707,56 @@ def _get_current_bill_period() -> tuple[str, str]:
     return start.isoformat(), end.isoformat()
 
 
+_SQLITE_IN_CHUNK_SIZE = 500
+
+
+def _transactions_by_bill_id(
+    conn, bill_ids: list[int] | None = None
+) -> dict[int, list[AllowanceTransaction]]:
+    """Fetch allowance transactions grouped by bill_id in descending created_at order."""
+    if bill_ids is None:
+        tx_rows = conn.execute(
+            """SELECT * FROM allowance_transactions
+               WHERE bill_id IS NOT NULL
+               ORDER BY created_at DESC"""
+        ).fetchall()
+    else:
+        if not bill_ids:
+            return {}
+        tx_rows = []
+        for i in range(0, len(bill_ids), _SQLITE_IN_CHUNK_SIZE):
+            chunk = bill_ids[i : i + _SQLITE_IN_CHUNK_SIZE]
+            placeholders = ",".join("?" for _ in chunk)
+            tx_rows.extend(
+                conn.execute(
+                    f"""SELECT * FROM allowance_transactions
+                        WHERE bill_id IN ({placeholders})
+                        ORDER BY created_at DESC""",
+                    chunk,
+                ).fetchall()
+            )
+
+    grouped: dict[int, list[AllowanceTransaction]] = {}
+    for tx in tx_rows:
+        grouped.setdefault(tx["bill_id"], []).append(
+            AllowanceTransaction(
+                id=tx["id"],
+                student_name=tx["student_name"],
+                bill_id=tx["bill_id"],
+                transaction_type=tx["transaction_type"],
+                amount=tx["amount"],
+                note=tx["note"],
+                created_at=tx["created_at"],
+            )
+        )
+    return grouped
+
+
 def _generate_bills_for_period(
-    conn, period_start: str, period_end: str
+    conn,
+    period_start: str,
+    period_end: str,
+    include_transactions: bool = True,
 ) -> list[AllowanceBill]:
     """Generate or fetch bills for a given 7-day period.
 
@@ -746,14 +794,20 @@ def _generate_bills_for_period(
             row["score"], row["total_words"]
         )
 
-    bills: list[AllowanceBill] = []
+    if not earned_map:
+        return []
+
+    existing_by_student: dict[str, object] = {}
+    for row in conn.execute(
+        """SELECT * FROM allowance_bills
+           WHERE period_start = ? AND period_end = ?""",
+        (period_start, period_end),
+    ).fetchall():
+        existing_by_student.setdefault(row["student_name"], row)
+
+    bill_records: list[tuple[int, str, float, float, float, bool, str | None, str]] = []
     for student_name, earned in sorted(earned_map.items()):
-        # Check if bill already exists for this student + period
-        existing = conn.execute(
-            """SELECT * FROM allowance_bills
-               WHERE student_name = ? AND period_start = ? AND period_end = ?""",
-            (student_name, period_start, period_end),
-        ).fetchone()
+        existing = existing_by_student.get(student_name)
 
         if existing:
             bill_id = existing["id"]
@@ -765,15 +819,19 @@ def _generate_bills_for_period(
                 earned_amount = existing["earned_amount"]
                 total_due = existing["total_due"]
             else:
-                # Update earned amount in case new tests were completed
+                # Update earned amount only when new tests changed the totals
                 earned_amount = round(earned, 2)
                 total_due = round(earned + adjustment, 2)
-                conn.execute(
-                    """UPDATE allowance_bills
-                       SET earned_amount = ?, total_due = ?
-                       WHERE id = ?""",
-                    (earned_amount, total_due, bill_id),
-                )
+                if (
+                    earned_amount != existing["earned_amount"]
+                    or total_due != existing["total_due"]
+                ):
+                    conn.execute(
+                        """UPDATE allowance_bills
+                           SET earned_amount = ?, total_due = ?
+                           WHERE id = ?""",
+                        (earned_amount, total_due, bill_id),
+                    )
         else:
             earned_amount = total_due = round(earned, 2)
             cursor = conn.execute(
@@ -788,41 +846,40 @@ def _generate_bills_for_period(
             adjustment = 0.0
             created_at = datetime.now().isoformat()
 
-        # Fetch transactions for this bill
-        tx_rows = conn.execute(
-            "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
-            (bill_id,),
-        ).fetchall()
-        transactions = [
-            AllowanceTransaction(
-                id=tx["id"],
-                student_name=tx["student_name"],
-                bill_id=tx["bill_id"],
-                transaction_type=tx["transaction_type"],
-                amount=tx["amount"],
-                note=tx["note"],
-                created_at=tx["created_at"],
+        if include_transactions:
+            bill_records.append(
+                (bill_id, student_name, earned_amount, adjustment, total_due, paid, paid_at, created_at)
             )
-            for tx in tx_rows
-        ]
 
-        bills.append(
-            AllowanceBill(
-                id=bill_id,
-                student_name=student_name,
-                period_start=period_start,
-                period_end=period_end,
-                earned_amount=earned_amount,
-                adjustment=adjustment,
-                total_due=total_due,
-                paid=paid,
-                paid_at=paid_at,
-                created_at=created_at,
-                transactions=transactions,
-            )
+    if not include_transactions:
+        return []
+
+    tx_by_bill = _transactions_by_bill_id(conn, [rec[0] for rec in bill_records])
+    return [
+        AllowanceBill(
+            id=bill_id,
+            student_name=student_name,
+            period_start=period_start,
+            period_end=period_end,
+            earned_amount=earned_amount,
+            adjustment=adjustment,
+            total_due=total_due,
+            paid=paid,
+            paid_at=paid_at,
+            created_at=created_at,
+            transactions=tx_by_bill.get(bill_id, []),
         )
-
-    return bills
+        for (
+            bill_id,
+            student_name,
+            earned_amount,
+            adjustment,
+            total_due,
+            paid,
+            paid_at,
+            created_at,
+        ) in bill_records
+    ]
 
 
 @app.get("/api/admin/bills", response_model=AllowanceBillSummary)
@@ -858,47 +915,33 @@ async def get_bills_history(
 ):
     """Get all historical bills across all periods."""
     with get_db() as conn:
-        # First generate current period bills
+        # First sync current period bills without loading throwaway transactions
         period_start, period_end = _get_current_bill_period()
-        _generate_bills_for_period(conn, period_start, period_end)
+        _generate_bills_for_period(
+            conn, period_start, period_end, include_transactions=False
+        )
 
         rows = conn.execute(
             "SELECT * FROM allowance_bills ORDER BY period_start DESC, student_name"
         ).fetchall()
+        tx_by_bill = _transactions_by_bill_id(conn) if rows else {}
 
-        bills: list[AllowanceBill] = []
-        for row in rows:
-            tx_rows = conn.execute(
-                "SELECT * FROM allowance_transactions WHERE bill_id = ? ORDER BY created_at DESC",
-                (row["id"],),
-            ).fetchall()
-            transactions = [
-                AllowanceTransaction(
-                    id=tx["id"],
-                    student_name=tx["student_name"],
-                    bill_id=tx["bill_id"],
-                    transaction_type=tx["transaction_type"],
-                    amount=tx["amount"],
-                    note=tx["note"],
-                    created_at=tx["created_at"],
-                )
-                for tx in tx_rows
-            ]
-            bills.append(
-                AllowanceBill(
-                    id=row["id"],
-                    student_name=row["student_name"],
-                    period_start=row["period_start"],
-                    period_end=row["period_end"],
-                    earned_amount=row["earned_amount"],
-                    adjustment=row["adjustment"],
-                    total_due=row["total_due"],
-                    paid=bool(row["paid"]),
-                    paid_at=row["paid_at"],
-                    created_at=row["created_at"],
-                    transactions=transactions,
-                )
+        bills = [
+            AllowanceBill(
+                id=row["id"],
+                student_name=row["student_name"],
+                period_start=row["period_start"],
+                period_end=row["period_end"],
+                earned_amount=row["earned_amount"],
+                adjustment=row["adjustment"],
+                total_due=row["total_due"],
+                paid=bool(row["paid"]),
+                paid_at=row["paid_at"],
+                created_at=row["created_at"],
+                transactions=tx_by_bill.get(row["id"], []),
             )
+            for row in rows
+        ]
 
     total_unpaid = round(sum(b.total_due for b in bills if not b.paid), 2)
     total_paid = round(sum(b.total_due for b in bills if b.paid), 2)
