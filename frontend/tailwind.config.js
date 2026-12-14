@@ -12,6 +12,4 @@ export default {
   		colors: {}
   	}
   },
-  plugins: [import("tailwindcss-animate")],
 }
-
