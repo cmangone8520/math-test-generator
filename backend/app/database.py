@@ -58,7 +58,7 @@ def get_db():
 def init_db():
     """Create all application tables if they do not already exist.
 
-    Called once at application startup (via FastAPI's ``on_event("startup")``).
+    Called once during application startup.
     Also runs safe migrations (ALTER TABLE) to add columns that were
     introduced in later versions without dropping existing data.
     """
