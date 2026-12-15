@@ -168,4 +168,5 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_questions_test_id ON questions(test_id);
             CREATE INDEX IF NOT EXISTS idx_spelling_words_test_id ON spelling_words(test_id);
             CREATE INDEX IF NOT EXISTS idx_allowance_transactions_bill_id ON allowance_transactions(bill_id);
+            CREATE INDEX IF NOT EXISTS idx_allowance_bills_period ON allowance_bills(period_start, period_end);
         """)
