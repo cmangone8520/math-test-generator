@@ -58,7 +58,7 @@ def get_db():
 def init_db():
     """Create all application tables if they do not already exist.
 
-    Called once at application startup (via FastAPI's ``on_event("startup")``).
+    Called once during application startup.
     Also runs safe migrations (ALTER TABLE) to add columns that were
     introduced in later versions without dropping existing data.
     """
@@ -168,4 +168,5 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_questions_test_id ON questions(test_id);
             CREATE INDEX IF NOT EXISTS idx_spelling_words_test_id ON spelling_words(test_id);
             CREATE INDEX IF NOT EXISTS idx_allowance_transactions_bill_id ON allowance_transactions(bill_id);
+            CREATE INDEX IF NOT EXISTS idx_allowance_bills_period ON allowance_bills(period_start, period_end);
         """)
