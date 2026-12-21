@@ -569,12 +569,12 @@ async def get_allowance(
         name = item[0]["student_name"]
         students_map.setdefault(name, []).append(item)
 
-    students: list[StudentAllowance] = []
+    students = []
     grand_total_allowance = 0.0
     grand_total_tests = 0
 
     for name, test_items in sorted(students_map.items()):
-        test_details: list[AllowanceTestDetail] = []
+        test_details = []
         student_total = 0.0
         total_pct = 0.0
 
@@ -585,40 +585,40 @@ async def get_allowance(
             student_total += allowance
             total_pct += pct
             test_details.append(
-                AllowanceTestDetail(
-                    test_id=t["id"],
-                    test_type=test_type,
-                    score=t["score"],
-                    total_questions=total_q,
-                    percentage=pct,
-                    allowance=allowance,
-                    grade_level=t["grade_level"],
-                    created_at=t["created_at"],
-                    completed_at=t["completed_at"],
-                )
+                {
+                    "test_id": t["id"],
+                    "test_type": test_type,
+                    "score": t["score"],
+                    "total_questions": total_q,
+                    "percentage": pct,
+                    "allowance": allowance,
+                    "grade_level": t["grade_level"],
+                    "created_at": t["created_at"],
+                    "completed_at": t["completed_at"],
+                }
             )
 
         # Sort test details by created_at descending
-        test_details.sort(key=lambda d: d.created_at, reverse=True)
+        test_details.sort(key=lambda d: d["created_at"], reverse=True)
 
         avg_pct = round(total_pct / len(test_items), 1) if test_items else 0.0
         students.append(
-            StudentAllowance(
-                student_name=name,
-                total_tests=len(test_items),
-                total_allowance=round(student_total, 2),
-                average_percentage=avg_pct,
-                tests=test_details,
-            )
+            {
+                "student_name": name,
+                "total_tests": len(test_items),
+                "total_allowance": round(student_total, 2),
+                "average_percentage": avg_pct,
+                "tests": test_details,
+            }
         )
         grand_total_allowance += student_total
         grand_total_tests += len(test_items)
 
-    return AllowanceSummary(
-        total_allowance=round(grand_total_allowance, 2),
-        total_tests=grand_total_tests,
-        students=students,
-    )
+    return {
+        "total_allowance": round(grand_total_allowance, 2),
+        "total_tests": grand_total_tests,
+        "students": students,
+    }
 
 
 # ---------------------------------------------------------------------------
