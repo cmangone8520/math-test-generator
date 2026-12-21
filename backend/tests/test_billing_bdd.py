@@ -146,6 +146,53 @@ def check_earnings(client, admin_headers, state):
     assert client.get("/api/student/allowance/Unknown").json()["total_allowance"] == 0
 
 
+def test_admin_allowance_preserves_mixed_breakdown_and_totals(client, admin_headers):
+    with database.get_db() as conn:
+        conn.executemany(
+            """INSERT INTO tests
+               (student_name, age, grade_level, num_questions, score, total_questions,
+                completed, created_at)
+               VALUES (?, 10, 5, 5, ?, ?, ?, ?)""",
+            [
+                ("Zoe", 1, 4, 1, "2026-04-15"),
+                ("Ava", 9, 5, 1, "2026-04-15"),
+                ("Ava", 0, 0, 1, "2026-04-14"),
+                ("Ava", 5, 5, 0, "2026-04-16"),
+            ],
+        )
+        conn.execute(
+            """INSERT INTO spelling_tests
+               (student_name, age, grade_level, num_words, score, total_words,
+                completed, created_at, completed_at)
+               VALUES ('Ava', 10, 5, 5, 1, 3, 1, '2026-04-15', '2026-04-16')"""
+        )
+
+    def get_summary(**params):
+        response = client.get("/api/admin/allowance", headers=admin_headers, params=params)
+        assert response.status_code == 200
+        return response.json()
+
+    summary = get_summary()
+    assert (summary["total_tests"], summary["total_allowance"]) == (4, 1.58)
+    ava, zoe = summary["students"]
+    assert (ava["student_name"], zoe["student_name"]) == ("Ava", "Zoe")
+    assert (ava["total_tests"], ava["total_allowance"], ava["average_percentage"]) == (3, 1.33, 71.1)
+    assert [
+        (test["test_type"], test["created_at"], test["completed_at"], test["percentage"], test["allowance"])
+        for test in ava["tests"]
+    ] == [
+        ("math", "2026-04-15", None, 180.0, 1.0),
+        ("spelling", "2026-04-15", "2026-04-16", 33.3, 0.33),
+        ("math", "2026-04-14", None, 0.0, 0.0),
+    ]
+    assert get_summary(student_name="AV") == {
+        "total_allowance": 1.33, "total_tests": 3, "students": [ava],
+    }
+    assert get_summary(student_name="missing") == {
+        "total_allowance": 0.0, "total_tests": 0, "students": [],
+    }
+
+
 @when("an admin pays twice and reverses twice")
 def pay_and_reverse(client, admin_headers, bill_id, state):
     state["responses"] = [
