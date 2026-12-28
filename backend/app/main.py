@@ -345,32 +345,40 @@ async def submit_test(test_id: int, submission: TestSubmit):
 async def list_tests(student_name: str | None = None):
     """List all tests, optionally filtered by student name."""
     with get_db() as conn:
+        conn.row_factory = None
         if student_name:
             rows = conn.execute(
-                "SELECT * FROM tests WHERE student_name LIKE ? ORDER BY created_at DESC",
+                """SELECT id, student_name, age, grade_level, num_questions,
+                          score, total_questions, completed, created_at, completed_at
+                   FROM tests
+                   WHERE student_name LIKE ?
+                   ORDER BY created_at DESC""",
                 (f"%{student_name}%",),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM tests ORDER BY created_at DESC"
+                """SELECT id, student_name, age, grade_level, num_questions,
+                          score, total_questions, completed, created_at, completed_at
+                   FROM tests
+                   ORDER BY created_at DESC"""
             ).fetchall()
 
-        return [
-            TestSummary(
-                id=row["id"],
-                student_name=row["student_name"],
-                age=row["age"],
-                grade_level=row["grade_level"],
-                num_questions=row["num_questions"],
-                score=row["score"],
-                total_questions=row["total_questions"],
-                completed=bool(row["completed"]),
-                created_at=row["created_at"],
-                completed_at=row["completed_at"],
-                percentage=round((row["score"] / row["total_questions"] * 100), 1) if row["total_questions"] > 0 else 0.0,
-            )
-            for row in rows
-        ]
+    return [
+        {
+            "id": row[0],
+            "student_name": row[1],
+            "age": row[2],
+            "grade_level": row[3],
+            "num_questions": row[4],
+            "score": row[5],
+            "total_questions": row[6],
+            "completed": bool(row[7]),
+            "created_at": row[8],
+            "completed_at": row[9],
+            "percentage": round((row[5] / row[6] * 100), 1) if row[6] > 0 else 0.0,
+        }
+        for row in rows
+    ]
 
 
 @app.get("/api/tests/{test_id}", response_model=TestResponse)
@@ -1284,34 +1292,40 @@ async def submit_spelling_test(test_id: int, submission: SpellingTestSubmit):
 async def list_spelling_tests(student_name: str | None = None):
     """List all spelling tests, optionally filtered by student name."""
     with get_db() as conn:
+        conn.row_factory = None
         if student_name:
             rows = conn.execute(
-                "SELECT * FROM spelling_tests WHERE student_name LIKE ? ORDER BY created_at DESC",
+                """SELECT id, student_name, age, grade_level, num_words,
+                          score, total_words, completed, created_at, completed_at
+                   FROM spelling_tests
+                   WHERE student_name LIKE ?
+                   ORDER BY created_at DESC""",
                 (f"%{student_name}%",),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM spelling_tests ORDER BY created_at DESC"
+                """SELECT id, student_name, age, grade_level, num_words,
+                          score, total_words, completed, created_at, completed_at
+                   FROM spelling_tests
+                   ORDER BY created_at DESC"""
             ).fetchall()
 
-        return [
-            SpellingTestSummary(
-                id=row["id"],
-                student_name=row["student_name"],
-                age=row["age"],
-                grade_level=row["grade_level"],
-                num_words=row["num_words"],
-                score=row["score"],
-                total_words=row["total_words"],
-                completed=bool(row["completed"]),
-                created_at=row["created_at"],
-                completed_at=row["completed_at"],
-                percentage=round((row["score"] / row["total_words"] * 100), 1)
-                if row["total_words"] > 0
-                else 0.0,
-            )
-            for row in rows
-        ]
+    return [
+        {
+            "id": row[0],
+            "student_name": row[1],
+            "age": row[2],
+            "grade_level": row[3],
+            "num_words": row[4],
+            "score": row[5],
+            "total_words": row[6],
+            "completed": bool(row[7]),
+            "created_at": row[8],
+            "completed_at": row[9],
+            "percentage": round((row[5] / row[6] * 100), 1) if row[6] > 0 else 0.0,
+        }
+        for row in rows
+    ]
 
 
 @app.get("/api/spelling/tests/{test_id}", response_model=SpellingTestResponse)
