@@ -896,6 +896,12 @@ def _generate_bills_for_period(
     ]
 
 
+@app.head("/api/admin/bills", include_in_schema=False, status_code=405)
+@app.head("/api/admin/bills/history", include_in_schema=False, status_code=405)
+async def reject_billing_summary_head():
+    return Response(status_code=405, headers={"Allow": "GET"})
+
+
 @app.get("/api/admin/bills", response_model=AllowanceBillSummary)
 async def get_bills(
     student_name: str | None = None,
