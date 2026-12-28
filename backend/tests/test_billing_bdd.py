@@ -124,6 +124,30 @@ def generate_week(client, admin_headers, state):
     ]
 
 
+@pytest.mark.parametrize("path", [BILLS, f"{BILLS}/history"])
+@pytest.mark.parametrize("existing_bill", [False, True])
+def test_billing_summary_head_does_not_sync_ledger(client, admin_headers, path, existing_bill):
+    seed_attempts(client)
+    with database.get_db() as conn:
+        if existing_bill:
+            conn.execute(
+                """INSERT INTO allowance_bills
+                   (student_name, period_start, period_end, earned_amount, total_due)
+                   VALUES ('Student', '2026-04-13', '2026-04-19', 1, 1)"""
+            )
+        before = conn.execute("SELECT * FROM allowance_bills").fetchall()
+
+    for headers in (admin_headers, {}):
+        response = client.head(path, headers=headers)
+        assert response.status_code == 405
+        assert response.headers["allow"] == "GET"
+        assert response.content == b""
+
+    with database.get_db() as conn:
+        assert conn.execute("SELECT * FROM allowance_bills").fetchall() == before
+        assert conn.execute("SELECT COUNT(*) FROM allowance_transactions").fetchone()[0] == 0
+
+
 @then("only eligible earnings are billed once and summaries agree")
 def check_earnings(client, admin_headers, state):
     ids = set()
